@@ -3,7 +3,7 @@
     "BASH_DEFAULT_TIMEOUT_MS": "15000",
     "BASH_MAX_TIMEOUT_MS": "15000"
   },
-  "cleanupPeriodDays": 90,
+  "cleanupPeriodDays": 180,
   "idleCompaction": false,
   "hooks": {
     "SessionStart": [
@@ -11,24 +11,33 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh"
-            ],
+            "shell": "bash",
+            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh\"",
             "timeout": 30
           }
         ]
       },
       {
-        "matcher": "compact",
+        "matcher": "compact|clear|startup",
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh"
-            ],
-            "timeout": 30
+            "shell": "bash",
+            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh\"",
+            "timeout": 90
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/restore-compact-state.sh\"",
+            "timeout": 10
           }
         ]
       }
@@ -38,10 +47,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh"
-            ],
+            "shell": "bash",
+            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh\"",
             "timeout": 30
           }
         ]
@@ -49,15 +56,16 @@
     ],
     "UserPromptExpansion": [
       {
-        "matcher": "^([A-Za-z0-9_.-]+:)?(ccweb-prompt|state-audit|chat-handoff)$",
+        "matcher": "^([A-Za-z0-9_.-]+:)?(ccweb-prompt|state-audit|chat-handoff|controller-mode)$",
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/require-rule-read.sh"
+              "prompt"
             ],
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }
@@ -68,49 +76,24 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/require-rule-read.sh"
+              "pre-tool"
             ],
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-kill.sh"
-            ],
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Read",
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/record-rule-read.sh"
-            ],
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/remind-before-compact.sh"
+              "post-tool"
             ],
             "timeout": 30
           }
@@ -122,10 +105,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/require-receipt.sh"
+              "stop"
             ],
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/place-pb-copy.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/place-pb-copy.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/place-pb-copy.sh\"",
             "timeout": 60
           }
         ]
@@ -134,11 +123,25 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
             "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/block-announce-end.sh"
+              "announce"
             ],
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "args": [
+              "announce",
+              "--rewake"
+            ],
+            "timeout": 660,
+            "asyncRewake": true
           }
         ]
       }

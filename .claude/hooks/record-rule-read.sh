@@ -11,17 +11,12 @@
 #   .agents/rules/local/<trigger>.md        -> marker  <session>-read-<who>-local-<trigger>
 #   .claude/skills/<skill>/reference/<f>.md -> marker  <session>-read-<who>-skill-<skill>-<f>
 #   AGENTS.md, CLAUDE.md at the project root -> marker  <session>-read-<who>-core.agents / -core.claude
-#   docs/audit/state-<stamp>.md (ist-stand-<stamp>.md until 26.0.0; audit/ until 26.0.0,
-#   the first MAJOR after the move)          -> marker <session>-read-<who>-core.audit.<stamp>
-#   (an audit also from a read that starts at line 1 and covers its short form, see below)
-#   ${TMPDIR}/claude-rule-gate/<session>-compact-restore.md -> marker <session>-read-<who>-compact.restore
-#   ${TMPDIR}/claude-rule-gate/<session>-cross-check.md     -> marker <session>-read-<who>-compact.crosscheck
-#   ${TMPDIR}/claude-rule-gate/<session>-cross-check-pre-<n>.md
-#     -> marker <session>-read-<who>-compact.crosscheck-pre-<n>
-#   (the result of the cross-check before a compaction, lines up to <n>: remind-before-compact.sh;
-#   the two files the lock after a compaction asks for - the one exception to "inside the project"
-#   below, as they live in the gate folder; read in parts, they count once the parts close up from
-#   line 1 to the last line, tracked in <marker>.upto)
+#   docs/audit/state-<stamp>.md              -> marker  <session>-read-<who>-core.audit.<stamp>
+#   (an audit also from a read that starts at line 1 and covers its short form, see below; a read that
+#   stops short of it leaves "<reached> <end>" in <marker>.short, which pb-hook stop quotes)
+#   <project>/.agent/state/<session>-restore.md -> marker <session>-read-<who>-compact.restore
+#   (the file the lock after a compaction asks for, restore-compact-state.sh; read in parts, it counts
+#   once the parts close up from line 1 to the last line, tracked in <marker>.upto)
 # The dot keeps the core markers apart from every rule name, which allows only [A-Za-z0-9_-]. A core
 # file needs CLAUDE_PROJECT_DIR: from the payload's cwd alone the project root is not known.
 #
@@ -34,7 +29,7 @@
 # a call made inside a sub-agent).
 #
 # A compaction ends every marker of the session: read-confirm.sh deletes
-# ${TMPDIR}/claude-rule-gate/<session>-* on source "compact".
+# <the temp folder>/claude-rule-gate/<session>-* on source "compact".
 #
 # Cost. Registered for Read only, and the payload of a Read carries the whole file. It is read
 # with `cat` through lib/stdin.sh (a byte-by-byte `read` costs about 4.5 ms per KB), then judged with bash
@@ -52,23 +47,25 @@ set -euo pipefail
 read_hook_payload
 input="$hook_input"
 
-# The record runs for this session: require-receipt.sh checks green lines only where this stands.
+# The record runs for this session: pb-hook stop checks green lines only where this stands.
 # Written for every Read, from the head of the payload, where session_id stands.
 sign_re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
-gate_dir="${TMPDIR:-/tmp}/claude-rule-gate"
+# shellcheck source=SCRIPTDIR/lib/tempdir.sh
+. "${BASH_SOURCE[0]%/*}/lib/tempdir.sh" 2>/dev/null && hook_tmpdir || exit 0
+gate_dir="$hook_tmp/claude-rule-gate"
 if [[ ${input:0:1000} =~ $sign_re ]]; then
   if { [ -d "$gate_dir" ] || mkdir -p "$gate_dir"; } 2>/dev/null; then
     { : > "${gate_dir}/${BASH_REMATCH[1]}-recorder.on"; } 2>/dev/null || true
   fi
 fi
 
-# Cheap exit: only a path that can be a rule file, a skill reference, a core file or a compaction file passes.
-# The gate folder is looked for in the head only, where tool_input.file_path stands (after session_id,
-# transcript_path, cwd and the like): the rest is the file's content, and a file that names the folder -
+# Cheap exit: only a path that can be a rule file, a skill reference, a core file or the restore file passes.
+# The restore file is looked for in the head only, where tool_input.file_path stands (after session_id,
+# transcript_path, cwd and the like): the rest is the file's content, and a file that names it -
 # these hooks, their tests, their docs - would otherwise run every regex below over its whole text.
 case "$input" in
   *.agents?rules?*|*.agents??rules??*|*.claude?skills?*|*.claude??skills??*|*AGENTS.md*|*CLAUDE.md*|*audit?*) ;;
-  *) case "${input:0:2000}" in *claude-rule-gate*) ;; *) exit 0 ;; esac ;;
+  *) case "${input:0:2000}" in *-restore.md*) ;; *) exit 0 ;; esac ;;
 esac
 
 field() { # key -> global val, the first string value of "key" in the raw payload
@@ -93,18 +90,15 @@ field file_path
 path="${val//\\\\//}"
 path="${path//\\//}"
 
-# The two files the lock after a compaction asks for live outside the project, named by session
-# (restore-compact-state.sh). They count only read without a gap: each read appends its range
-# "<first> <last>" to <marker>.upto - appending, so parallel reads of one answer lose no part, in
-# whatever order their hooks run - and the marker stands once the ranges close up from line 1 to the
+# The file the lock after a compaction asks for, named by session (restore-compact-state.sh). It counts
+# only read without a gap: each read appends its range "<first> <last>" to <marker>.upto - appending,
+# so parallel reads of one answer lose no part, in whatever order their hooks run - and the marker
+# stands once the ranges close up from line 1 to the
 # last line. A read without offset/limit goes the same way, as the Read tool returns only the first
 # 2,000 lines then; only a response without the line numbers counts whole, and only without offset/limit.
 case "$path" in
-  */claude-rule-gate/"${session}"-compact-restore.md|*/claude-rule-gate/"${session}"-cross-check.md|\
-  */claude-rule-gate/"${session}"-cross-check-pre-[0-9]*.md)
-    name=compact.crosscheck; pre="${path##*/"${session}"-cross-check-pre-}"
-    if [ "${path##*-}" = restore.md ]; then name=compact.restore
-    elif [ "$pre" != "$path" ]; then pre="${pre%.md}"; [[ $pre =~ ^[0-9]+$ ]] || exit 0; name="compact.crosscheck-pre-$pre"; fi
+  */.agent/state/"${session}"-restore.md)
+    name=compact.restore
     marker="${gate_dir}/${session}-read-${who}-${name}"
     num startLine; start="$val"; num numLines; lines="$val"; num totalLines; total="$val"
     if [ -n "$start" ] && [ -n "$lines" ] && [ -n "$total" ]; then
@@ -125,6 +119,8 @@ case "$path" in
             if [ "$s" -le $((upto + 1)) ] && [ "$e" -gt "$upto" ]; then upto="$e"; grew=1; fi
           done
         done
+        # totalLines counts an empty last line the Read tool never shows: up to the line before it is whole.
+        if [ "$upto" -eq $((total - 1)) ] && [ -z "$(sed -n "${total}p" "$path" 2>/dev/null | tr -d '\r')" ]; then upto="$total"; fi
         [ "$upto" -ge "$total" ] || exit 0
       fi
     else
@@ -141,30 +137,24 @@ esac
 case "$path" in */../*|*/..) exit 0 ;; esac
 root="${CLAUDE_PROJECT_DIR:-}"
 if [ -z "$root" ]; then field cwd; root="${val//\\\\//}"; fi
+# Without lib/pathform.sh no path can be judged: the read counts nothing (the receipt line stays the second way).
+# shellcheck source=SCRIPTDIR/lib/pathform.sh
+. "${BASH_SOURCE[0]%/*}/lib/pathform.sh" 2>/dev/null || exit 0
+pf_ci=0
 if [ -n "$root" ]; then
-  root="${root//\\//}"; root_n="$root"; path_n="$path"
-  case "$root" in [A-Za-z]:/*) root_n="/${root:0:1}${root:2}" ;; esac
-  case "$path" in [A-Za-z]:/*) path_n="/${path:0:1}${path:2}" ;; esac
-  root_n="${root_n%/}"
-  case "$root$path" in *[A-Za-z]:/*) shopt -s nocasematch ;; esac
-  [[ $path_n == "$root_n"/* ]] || exit 0
-  shopt -u nocasematch
+  path_under "$root" "$path" || exit 0
 fi
 
 name=""
 # A core file counts at the project root only. The containment test above already matched the
 # root, case-blind on Windows, so the relative part is cut by length, not by a case-sensitive prefix.
 if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-  case "$root$path" in *[A-Za-z]:/*) shopt -s nocasematch ;; esac
-  rel="${path_n:$(( ${#root_n} + 1 ))}"
+  [ "$pf_ci" = 0 ] || shopt -s nocasematch
+  rel="$pf_rel"
   case "$rel" in
     AGENTS.md) name="core.agents" ;;
     CLAUDE.md) name="core.claude" ;;
     docs/audit/state-*.md) stamp="${rel:17:$(( ${#rel} - 20 ))}" ;;
-    docs/audit/ist-stand-*.md) stamp="${rel:21:$(( ${#rel} - 24 ))}" ;;
-    # audit/ is the old place, read until playbook 26.0.0, the first MAJOR after the move.
-    audit/state-*.md) stamp="${rel:12:$(( ${#rel} - 15 ))}" ;;
-    audit/ist-stand-*.md) stamp="${rel:16:$(( ${#rel} - 19 ))}" ;;
   esac
   shopt -u nocasematch
   [[ -z "${stamp:-}" || ! $stamp =~ ^[A-Za-z0-9_.-]+$ ]] || name="core.audit.${stamp}"
@@ -188,27 +178,40 @@ fi
 esac
 
 # Whole file? A partial range does not count - except for an audit, where a read from line 1 that
-# covers its short form counts (.agents/rules/session.md, section "Session Receipt"): the metadata block and the
-# first "## " section, up to the line before the second "## " heading of the file on disk.
+# covers its short form counts (.agents/rules/audit.md, section "State Audit"): the metadata block and the
+# first "## " section, up to the last non-blank line before the second "## " heading of the file on disk.
+# A read from line 1 that stops short of it leaves "<reached> <end>" in <marker>.short for pb-hook stop.
 case "$input" in
   *'"offset"'*|*'"limit"'*)
     num startLine; start="$val"; num numLines; lines="$val"; num totalLines; total="$val"
     [ "$start" = 1 ] && [ -n "$lines" ] && [ -n "$total" ] || exit 0
-    need="$total"
+    need="$total"; short=""
     if [[ $name == core.audit.* && -r $path ]]; then
-      n=0; heads=0
+      n=0; heads=0; last=0
       fence=""
       while IFS= read -r l || [ -n "$l" ]; do
         n=$((n + 1))
+        before="$last"; [[ $l =~ ^[[:space:]]*$ ]] || last="$n"
         if [[ $l =~ ^\ {0,3}(\`{3,}|~{3,}) ]]; then
           if [ -z "$fence" ]; then fence="${BASH_REMATCH[1]}"; continue
           elif [[ ${BASH_REMATCH[1]} == "${fence:0:1}"* && ${#BASH_REMATCH[1]} -ge ${#fence} ]]; then fence=""; continue; fi
         fi
         [ -z "$fence" ] || continue
-        if [[ $l == '## '* ]]; then heads=$((heads + 1)); [ "$heads" -lt 2 ] || { need=$((n - 1)); break; }; fi
+        if [[ $l == '## '* ]]; then heads=$((heads + 1)); [ "$heads" -lt 2 ] || { need="$before"; break; }; fi
       done < "$path"
+      short="${gate_dir}/${session}-read-${who}-${name}.short"
     fi
-    [ "$lines" -ge "$need" ] || exit 0 ;;
+    if [ "$lines" -lt "$need" ]; then
+      if [ -n "${short:-}" ]; then
+        # Keep the furthest line reached; fail-open like the marker.
+        reached=0
+        [ ! -r "$short" ] || read -r reached _ < "$short" 2>/dev/null || true
+        [[ $reached =~ ^[0-9]+$ ]] || reached=0
+        [ "$lines" -le "$reached" ] || printf '%s %s\n' "$lines" "$need" > "$short" 2>/dev/null || true
+      fi
+      exit 0
+    fi
+    [ -z "${short:-}" ] || rm -f "$short" 2>/dev/null || true ;;
 esac
 
 : > "${gate_dir}/${session}-read-${who}-${name}" 2>/dev/null || true

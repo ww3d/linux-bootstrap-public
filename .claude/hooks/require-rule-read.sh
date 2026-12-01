@@ -3,44 +3,54 @@
 # PreToolUse hook — point-of-use rule gate. Generic, byte-identical across
 # consumers.
 #
-# AGENTS.md, section "Session Start: Read Before Anything Else", step 3: before
+# AGENTS.md, section "Rule Files": before
 # the FIRST action of a trigger type in a session, the matching rule file under
 # .agents/rules/ is read in full.
 #
 # This hook is what turns that from an expectation into a gate. It maps the tool
 # call about to run onto its trigger(s) and blocks while the file was not read.
 # Two sources count, either one is enough:
-#   1. the read itself - record-rule-read.sh (PostToolUse on Read) leaves a marker
-#      file per session, reader and trigger under ${TMPDIR}/claude-rule-gate/;
+#   1. the read itself - `pb-hook post-tool` (PostToolUse on Read) leaves a marker
+#      file per session, reader and trigger under <the temp folder>/claude-rule-gate/;
 #      a sub-agent that read the file itself passes, one that did not is
 #      refused (its marker carries its agent_id);
-#   2. the typed receipt line in the transcript (AGENTS.md, section "Session Start"),
+#   2. the typed receipt line in the transcript (AGENTS.md, section "Rule Files"),
 #        + pr.md        24.1.0   <blob SHA>   read (rule)
 #      the file named relative to .agents/rules/ (a local rule as local/<name>.md),
-#      any other file by its repository path; the earlier form
-#        rule | .agents/rules/pr.md | <blob SHA> | read
-#      is read until playbook 26.0.0 (ww3d/playbook#366). Kept as a second source for
+#      any other file by its repository path. Kept as a second source for
 #      harnesses that run no PostToolUse hook.
 # The denial names the path and the blob SHA of the file and nothing else - the
 # text of the rule never travels through the hook.
 #
-# Second gate, same hook: a pull-request review post (`gh pr review`, a `gh api` POST to
-# the reviews endpoint, the connector's pull_request_review_write) is refused unless
-# /pr-poll-review ran for the PR's CURRENT head in this transcript, and the posting agent
-# read the skill's gates.md and checks.md in full - see review_gate below.
-# The gate does not see a review posted as a GraphQL mutation (`gh api graphql` with
-# addPullRequestReview), a `review-head` line the agent printed itself instead of the skill's gate
-# step, a command built in a variable, or a script file that posts: it is a guard against the
-# honest slip, not against a determined bypass. A `gh pr review` quoted in a heredoc body counts as a post:
-# fail-closed, a false block rather than a hidden post, until the gate reads commands with a shell parser.
+# Second gate, same hook: a pull-request review post (`gh pr review`; a `gh api` call that creates, submits or
+# edits a review - POST to pulls/<n>/reviews or .../reviews/<id>/events, PUT to .../reviews/<id>; a `gh api graphql`
+# call with addPullRequestReview, submitPullRequestReview or updatePullRequestReview; the connector's
+# pull_request_review_write) is refused unless /pr-poll-review ran for the PR's CURRENT head in this transcript, and
+# the posting agent read the skill's gates.md and checks.md in full - see review_gate below. Each `gh api` call is
+# read from its words (lib/segments.awk), its method as gh sends it (`-X` wins, else a field or `--input` makes a
+# POST). A read (GET) and a deletion owe nothing; a dismissal (PUT .../reviews/<id>/dismissals,
+# dismissPullRequestReview) is the merger's step and owes controller.md alone. A heredoc body that is only data
+# holds no post (lib/heredoc.sh); one an interpreter reads does (a listed command that can start a shell, a git alias or
+# `gh alias --shell`, is not followed), and a GraphQL mutation counts anywhere in the command once it holds a
+# `gh api graphql` call. A post that names no repo is checked for the repo of a folder changed to before it (`cd`),
+# else of the origin remote; one whose folder cannot be read is refused. The gate does not see a query read from a
+# file or a command substitution (`-F query=@file`, `--input q.json`), a `review-head` line the agent printed itself
+# instead of the skill's gate step, a command built in a variable, or a script file that posts: it is a guard
+# against the honest slip, not against a determined bypass.
+# The same gate counts the PR's review rounds (distinct commits with a review body, over REST) and refuses a post at a
+# new head from the fourth round on, or from the third when the last two rounds name the same `Fehlerart`, until the
+# controller's line `Review-Round-Decision: #<pr> round <n> recut|continue: <reason>` stands in a comment at the
+# tracking issue of the PR body (check_round_gate); a forge that does not answer in time lets the post through.
 #
 # Third gate, ahead of both: after a compaction the main thread is locked until it has read the
-# restore file and, where due, the cross-check result - see compact_lock. A rule file is no part of it:
-# one with a trigger or `gate:` is read again before the next action of its kind (steps 1-3 below),
-# chat.md and a local rule without `gate:` by the list in the restore file, which names only what was read before.
+# restore file (.agent/state/<session>-restore.md) and .agents/rules/chat.md - see compact_lock. Every other
+# rule file is no part of it: one with a trigger or `gate:` is read again before the next action of its kind
+# (steps 1-3 below), a local rule without `gate:` by the list in the restore file.
 #
-# Fail-open by design, like require-receipt.sh: a missing jq, an unreadable
-# transcript, an unparsable payload or an absent rule file all exit 0 (allow).
+# Fail-open by design, like pb-hook stop: a missing jq, an unreadable
+# transcript, an unparsable payload or an absent rule file all exit 0 (allow);
+# a missing or failing awk (or lib/segments.awk) lets the review gate pass, the
+# other gates of the call still run.
 # The gate enforces only where it can decide with confidence — a wedged session
 # is a worse failure than a missed receipt.
 #
@@ -48,12 +58,14 @@
 # repo that has not received the .agents/rules/ mirror yet behaves exactly as
 # before.
 #
-# Cost. The hook is registered with a matcher naming exactly the tools tool_re
-# below accepts (a test holds the two equal), so Read, Grep, Glob, a non-GitHub MCP
-# tool and the like never start it. Every call it does see still costs a bash start,
+# Cost. `pb-hook pre-tool` judges everything up to the review gate in its own process and starts this hook only for a
+# call that posts a review; the hook then decides the whole call. The settings entry of `pre-tool` carries a matcher
+# naming exactly the tools tool_re below accepts (a test holds the two equal), so Read, Grep, Glob, a non-GitHub MCP
+# tool and the like never reach it. A call the hook does see costs a bash start,
 # and under Git Bash every process start costs tens of milliseconds, so separate jq
-# starts add up per call (issue ww3d/playbook#276). The payload is read with `cat` through
-# lib/stdin.sh (a byte-by-byte `read` costs about 4.5 ms per KB; `$(</dev/stdin)` fails under Git Bash). Ahead of them step 0, the lock after
+# starts add up per call (issue ww3d/playbook#276). lib/stdin.sh reads the first 4 KB of the payload with the
+# builtin and starts `cat` only for a longer one (a byte-by-byte `read` costs about 4.5 ms per KB;
+# `$(</dev/stdin)` fails under Git Bash). Ahead of them step 0, the lock after
 # a compaction: without a lock file one regex and one file test; with one, per call tail and awk
 # over the transcript's last 400 lines (a full awk pass only where they hold no turn start with a uuid).
 # Then three steps, each paid only when the one before could not decide:
@@ -62,6 +74,9 @@
 #   2. one jq start that pulls every field at once;
 #   3. the transcript, only when a trigger is mapped and its rule file exists,
 #      in one grep+jq pass for all of the call's triggers together.
+# A Bash or PowerShell call whose text holds `gh` with `pr`, `issue` or `api` pays, before step 3, for one awk run of
+# lib/segments.awk that splits the command (its time grows with the command's length, not faster), the reading of
+# its `gh` records and, with `<<`, the heredoc parse - builtins only.
 #
 # Windows. Claude Code hands file paths and CLAUDE_PROJECT_DIR over with
 # backslashes and a drive letter (D:\repo\docs\x.md), runs shell commands
@@ -75,6 +90,8 @@
 
 set -euo pipefail
 
+# shellcheck source=SCRIPTDIR/lib/pb-copy.sh
+if . "${BASH_SOURCE[0]%/*}/lib/pb-copy.sh" 2>/dev/null; then pb_copy_if_missing || true; fi
 # shellcheck source=SCRIPTDIR/lib/stdin.sh
 . "${BASH_SOURCE[0]%/*}/lib/stdin.sh" 2>/dev/null || read_hook_payload() { hook_input=""; [ -t 0 ] || hook_input="$(cat)" || true; }
 read_hook_payload
@@ -90,15 +107,19 @@ input="$hook_input"
 #
 # A skill that starts work with its own rules raises the trigger of the one table below (ww3d/playbook#526): a design
 # round or a state audit raises `audit`, a handover (`chat-handoff`) raises `session`. Both ways the skill starts count:
-# the Skill tool call (`Skill` in tool_re below) and the typed `/ccweb-prompt`, which no PreToolUse hook sees. For the
-# typed one this hook is also registered on UserPromptExpansion: it leaves the marker `<session>-<trigger>-owed` and
-# hands Claude the hint to read the rule file first; it never blocks the expansion. While a marker stands, every call
+# the Skill tool call (`Skill` in tool_re below) and the typed `/ccweb-prompt`, which no PreToolUse hook sees. The
+# typed one is `pb-hook prompt`'s on UserPromptExpansion, which does what the branch below does for that event: leave
+# the marker `<session>-<trigger>-owed` and hand Claude the hint to read the rule file first; the expansion itself is
+# never refused. While a marker stands, every call
 # this hook sees owes its trigger too (the read of the rule file or its receipt line lifts it, that marker only).
 # Skill names count with or without a namespace (`anthropic-skills:ccweb-prompt`). The UserPromptExpansion matcher of
 # both settings.json files names the same skills; a test holds them equal.
-gate_dir="${TMPDIR:-/tmp}/claude-rule-gate"
+# shellcheck source=SCRIPTDIR/lib/tempdir.sh
+. "${BASH_SOURCE[0]%/*}/lib/tempdir.sh" 2>/dev/null && hook_tmpdir || exit 0
+gate_dir="$hook_tmp/claude-rule-gate"
 sid0_re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
 skill_table=(ccweb-prompt:audit state-audit:audit chat-handoff:session) # skill:trigger, the one place of the mapping
+restore_skill=controller-mode # owes the restore of its predecessor (step 0b); in the matcher beside the table
 skill_alt="" skill_trigs=" "
 for skill_e in "${skill_table[@]}"; do
   skill_alt+="${skill_alt:+|}${skill_e%%:*}"
@@ -111,8 +132,21 @@ skill_trigger() { # skill name -> global skill_trig; status 1 for a skill the ta
   done
   return 1
 }
+# A session that already holds a restore owes none again (ww3d/playbook#750): its succession file was read, or
+# session-state.sh restore --none, --from or --succession left the marker.
+restore_done() { # session
+  [ -e "$gate_dir/$1-restored" ] || [ -e "${CLAUDE_PROJECT_DIR:-$PWD}/.agent/state/$1-succession.done" ]
+}
 upe_re='"hook_event_name"[[:space:]]*:[[:space:]]*"UserPromptExpansion"'
 if [[ $input =~ $upe_re ]]; then
+  # A typed /controller-mode owes the restore of its predecessor (step 0b below, ww3d/playbook#672).
+  ctl_re='"command_name"[[:space:]]*:[[:space:]]*"/?([A-Za-z0-9_.-]+:)?'"$restore_skill"'"'
+  if [[ $input =~ $ctl_re ]] && [[ ${input:0:2000} =~ $sid0_re ]]; then
+    ! restore_done "${BASH_REMATCH[1]}" || exit 0
+    { mkdir -p "$gate_dir" && printf 'controller-mode' > "${gate_dir}/${BASH_REMATCH[1]}-restore-owed"; } 2>/dev/null &&
+    printf '{"hookSpecificOutput":{"hookEventName":"UserPromptExpansion","additionalContext":"Restore gate (ww3d/playbook#672): /controller-mode reads its predecessor first - as a successor bash .claude/hooks/session-state.sh restore --from <carrier of the seat> --predecessor <name>, at a first start bash .claude/hooks/session-state.sh restore --none \\"<reason>\\"; until then every call but reading and that restore is refused."}}\n'
+    exit 0
+  fi
   cn_re='"command_name"[[:space:]]*:[[:space:]]*"/?([A-Za-z0-9_.-]+:)?('"$skill_alt"')"'
   if [[ $input =~ $cn_re ]]; then
     upe_name="${BASH_REMATCH[2]}"
@@ -140,125 +174,80 @@ if [[ ${input:0:2000} =~ $sid0_re ]]; then
   done
 fi
 
-# --- step 0: the lock after a compaction (ww3d/playbook#439) -----------------
-# restore-compact-state.sh writes <session>-compact-lock with one `need=<marker> <path>` line per
-# file the main thread reads in full after the compaction (record-rule-read.sh leaves the marker).
-# Until each is read, every call this hook sees is denied - an Agent or Task call naming cross-check.md excepted, which
-# starts the cross-check helper. Sub-agents are free. Valve, fail-open: a need whose file is gone
-# (the cross-check result excepted, which the helper writes), any error, and the third denial in
-# one turn - the rest of the turn passes. A turn starts at the last user line that is no tool result,
-# meta line or compaction summary. Without a lock file this costs one regex and one file test.
-# The loss check the restore could not run while the summary was not written yet (ww3d/playbook#487): once the
-# summary stands after `to`, the inputs of the maintainer whose key words it lacks - the same rule as in
-# restore-compact-state.sh - go to the end of the restore file, the lock's line turns to loss=done, and where an
-# input was lost the restore file counts as unread again. Any failure leaves the line pending.
-late_loss_check() { # dir, session, lock
-  local dir="$1" sid="$2" lock="$3" to="" t="" restore="" l out n ins="${1}/${2}-compact-loss-inputs.json"
-  command -v jq >/dev/null 2>&1 && [ -r "$ins" ] || return 0
-  while IFS= read -r l || [ -n "$l" ]; do
-    case "$l" in
-      to=*) to="${l#to=}" ;;
-      transcript=*) t="${l#transcript=}" ;;
-      "need=compact.restore "*) restore="${l#need=compact.restore }" ;;
-    esac
-  done < "$lock"
-  [[ $to =~ ^[0-9]+$ ]] && [ -r "$t" ] && [ -f "$restore" ] || return 0
-  # shellcheck disable=SC2016 # a jq program: its $ names are jq variables
-  out="$(tail -n +"$((to + 1))" "$t" 2>/dev/null | jq -nRr --slurpfile ins "$ins" '
-    def ctext: if (.message.content | type) == "string" then .message.content
-      elif (.message.content | type) == "array" then [.message.content[] | select(.type? == "text") | .text] | join("\n")
-      else "" end;
-    def keys_of: ascii_downcase | [scan("[\\p{L}\\p{N}_]{5,}")] | unique;
-    ([inputs | (fromjson? // null) | select(. != null and .isCompactSummary == true) | ctext] | first) as $s
-    | if $s == null then empty
-      else ($s | ascii_downcase) as $sum
-      | [$ins[0][] | . as $t | (keys_of) as $k | select(($k | length) > 0)
-         | select(([$k[] | select(. as $w | $sum | contains($w))] | length) * 2 < ($k | length))
-         | $t | gsub("\\s+"; " ") | if length > 120 then .[0:117] + "..." else . end]
-      | if length == 0 then "0\nEvery input of the maintainer since the previous compaction has its key words in the summary."
-        else "\(length)\nMissing from the summary (\(length), newest first):\n\n"
-          + (reverse | map("- \"" + . + "\"") | join("\n")) end end' 2>/dev/null)" || return 0
-  n="${out%%$'\n'*}"; n="${n%$'\r'}"
-  [[ $n =~ ^[0-9]+$ ]] || return 0
-  printf '\n## Loss check after the summary arrived\n\n%s\n' "${out#*$'\n'}" | tr -d '\r' >> "$restore" 2>/dev/null || return 0
-  { grep -v '^loss=pending$' "$lock"; printf 'loss=done\n'; } > "${lock}.tmp" 2>/dev/null && mv -f "${lock}.tmp" "$lock" 2>/dev/null
-  [ "$n" = 0 ] || rm -f "${dir}/${sid}-read-main-compact.restore" "${dir}/${sid}-read-main-compact.restore.upto" 2>/dev/null
-  return 0
+# A lone `[bash] <path>session-state.sh restore<rest>` in a Bash or PowerShell call, nothing chained to it
+# (ww3d/playbook#750): outside quotes only plain words, and at most one reason in '...' (any character but ') or
+# "..." (no $ or backtick, which the shell expands there). Bash also reads a backslash as an escape, so there it
+# passes only inside '...'; PowerShell ends a string at a typographic quote too, so there none passes.
+lone_restore() { # regex the words after "restore" must match
+  local cmd_re='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"' cmd re u w d q s="[^']" b='' nb=\\
+  [ "$call_tool" = Bash ] || [ "$call_tool" = PowerShell ] || return 1
+  [[ $input =~ $cmd_re ]] || return 1
+  # The JSON string as the shell gets it: \\ and \" decoded, any other escape keeps its backslash; a \u escape
+  # could hide a quote.
+  cmd="${BASH_REMATCH[1]//\\\\/$'\001'}"
+  [[ $cmd != *'\u'* ]] || return 1
+  # A line break the JSON escapes is a second command in every shell, quoted or not: never lone.
+  [[ $cmd != *'\n'* && $cmd != *'\r'* ]] || return 1
+  cmd="${cmd//\\\"/\"}"; cmd="${cmd//$'\001'/\\}"
+  if [ "$call_tool" = PowerShell ]; then
+    for q in 98 99 9a 9b 9c 9d 9e; do # U+2018 to U+201E in UTF-8
+      printf -v q '%b' "\\xe2\\x80\\x$q"
+      [[ $cmd != *"$q"* ]] || return 1
+    done
+    b=\\ nb=''
+  fi
+  u="[${b}A-Za-z0-9_./:#@%+=,~[:space:]-]" w="[${b}A-Za-z0-9_./:#@%+=,~-]" d="[^\"\$\`${nb}]"
+  re="^[[:space:]]*(bash[[:space:]]+)?(\"$d*session-state\\.sh\"|'$s*session-state\\.sh'|$w*session-state\\.sh)"
+  re+="[[:space:]]+restore$1$u*((\"$d*\"|'$s*')$u*)?\$"
+  [[ $cmd =~ $re ]]
 }
-started_now="" # the helper's started marker this call wrote (compact_lock), taken back on a later denial
+
+# --- step 0: the lock after a compaction (ww3d/playbook#487) -----------------
+# restore-compact-state.sh writes <session>-compact-lock with `need=compact.restore <path>` and `need=chat <path>`:
+# the restore file and chat.md, which the main thread reads in full after the compaction (pb-hook post-tool
+# leaves the markers). Until both are read, every
+# call this hook sees is denied; sub-agents are free. Valve, fail-open: a need whose file is gone, any error, and
+# the third denial in one turn - the rest of the turn passes. A turn starts at the last user line that is no tool
+# result, meta line or compaction summary. Without a lock file this costs one regex and one file test.
+# Net for a sub-agent's compaction lib/compaction.sh did not tell (decision 5 of
+# docs/decisions/2026-10-28T1640Z-playbook-487-compact-crosscheck-decisions.md): a lock older than 30 s whose
+# transcript carries no main-thread compact_boundary after the hook's line count (`to`) falls at the next held call.
 compact_lock() {
-  local dir="${TMPDIR:-/tmp}/claude-rule-gate" sid="$1" l name file missing="" helper="" from="" to="" lines="" t="" turn
-  local count=0 key=""
+  local dir="$gate_dir" sid="$1" l name file missing="" from="" to="" t="" turn cut=""
+  local count=0 key="" m now
   local lock="${dir}/${sid}-compact-lock" denies="${dir}/${sid}-compact-lock-denies"
-  local started="${dir}/${sid}-cross-check-started" send_re="${PLAYBOOK_LOCK_SEND_RE:-}" phase=1 age="?"
   [ -f "$lock" ] || return 0
   local agent_re='"agent_id"[[:space:]]*:[[:space:]]*"[^"]'
   [[ ! $input =~ $agent_re ]] || return 0
-  ! grep -q '^loss=pending$' "$lock" 2>/dev/null || late_loss_check "$dir" "$sid" "$lock"
   while IFS= read -r l || [ -n "$l" ]; do
     case "$l" in
       from=*) from="${l#from=}" ;;
       to=*) to="${l#to=}" ;;
-      lines=*) lines="${l#lines=}" ;;
       transcript=*) t="${l#transcript=}" ;;
+      cut=*) cut="${l#cut=}" ;;
       need=*)
         l="${l#need=}"; name="${l%% *}"; file="${l#* }"
         [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || continue
         [ ! -e "${dir}/${sid}-read-main-${name}" ] || continue
-        if [ "$name" = compact.crosscheck ]; then helper="$file"
-        elif [ -f "$file" ]; then missing="${missing}"$'\n'"- $file"; fi ;;
+        [ ! -f "$file" ] || missing="${missing}"$'\n'"- $file" ;;
     esac
   done < "$lock" || return 0
-  if [ -z "$missing" ] && [ -z "$helper" ]; then
-    # Released: a cross-check that was needed is done up to `to`.
-    if grep -q '^need=compact\.crosscheck ' "$lock" 2>/dev/null && [[ $to =~ ^[0-9]+$ ]]; then
-      printf '%s\n' "$to" > "${dir}/${sid}-cross-check-mark" 2>/dev/null || true
-    fi
-    rm -f "$lock" "$denies" "$started" 2>/dev/null || true
+  if [ -z "$missing" ]; then
+    rm -f "$lock" "$denies" 2>/dev/null || true
     return 0
   fi
-  # The cross-check helper is the one sub-agent the lock lets start (ww3d/playbook#487): an Agent/Task
-  # call whose input names cross-check.md passes and marks the helper as started; any other Agent/Task
-  # call is held in phase 1 like every other call.
-  case "$call_tool" in
-    Agent|Task)
-      # The marker stands only for this call; a later gate of this hook that denies it takes the marker back
-      # (emit_decision), so a denied helper start never opens phase 2.
-      case "$input" in
-        *cross-check.md*)
-          if [ ! -e "$started" ] && : > "$started" 2>/dev/null; then started_now="$started"; fi
-          return 0 ;;
-      esac ;;
-  esac
-  # Phase 2 (ww3d/playbook#487) kicks in once every need but compact.crosscheck is read AND the
-  # helper has started (the started marker). It holds only a Bash/PowerShell call whose command line
-  # matches the regex in PLAYBOOK_LOCK_SEND_RE; an empty or unset variable passes every call, a
-  # non-shell tool passes. Phase 1 (something else unread, or the helper not started) locks as
-  # before, and the valve below is shared by both phases.
-  if [ -z "$missing" ] && [ -n "$helper" ] && [ -e "$started" ]; then
-    phase=2
-    case "$call_tool" in
-      Bash|PowerShell) ;;
-      *) return 0 ;;
-    esac
-    [ -n "$send_re" ] || return 0
-    # The call's command line, read from the first "tool_input.command" of the raw payload (step 2
-    # has not run yet). JSON string escapes are unescaped; a false positive here only widens the
-    # lock, never relaxes it (fail-closed side of the match).
-    local cmd_re='"command"[[:space:]]*:[[:space:]]*"((\\.|[^"\\])*)"' cmd=""
-    if [[ $input =~ $cmd_re ]]; then
-      cmd="${BASH_REMATCH[1]}"
-      cmd="${cmd//\\\"/\"}"; cmd="${cmd//\\\\/\\}"
-      cmd="${cmd//\\n/$'\n'}"; cmd="${cmd//\\t/$'\t'}"
-      cmd="${cmd//\\\//\/}"
-    fi
-    [[ $cmd =~ $send_re ]] || return 0
-    # The helper's running time, from the marker's mtime, in whole minutes.
-    local m now
-    if m="$(date -r "$started" +%s 2>/dev/null)" && [[ $m =~ ^[0-9]+$ ]] \
-       && now="$(date +%s 2>/dev/null)" && [[ $now =~ ^[0-9]+$ ]]; then
-      age=$(( (now - m) / 60 ))
-    fi
+  # A switch: the successor may name why the succession file does not apply (session-state.sh restore --none).
+  if [ "$cut" = switch ] && lone_restore '[[:space:]]+--none[[:space:]]'; then return 0; fi
+  # The boundary of this compaction comes after the hook's line count `to`: a boundary between the cursor and
+  # `to` belongs to an earlier one. 20 lines of slack before `to` keep a boundary written just before the hook.
+  [[ $to =~ ^[0-9]+$ ]] && [[ $from =~ ^[0-9]+$ ]] && [ $((to - 20)) -gt "$from" ] && from=$((to - 20))
+  if [[ $from =~ ^[0-9]+$ ]] && [ -r "$t" ] && m="$(date -r "$lock" +%s 2>/dev/null)" && now="$(date +%s 2>/dev/null)" \
+     && [ $((now - m)) -gt 30 ] \
+     && ! tail -n "+$((from + 1))" "$t" 2>/dev/null | grep -F '"compact_boundary"' | grep -qv '"isSidechain":true'; then
+    printf 'helper net: no main compact_boundary after line %s %s\n' "$from" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" \
+      >> "${dir}/${sid}-compaction-owner" 2>/dev/null || true
+    rm -f "$lock" "$denies" 2>/dev/null || true
+    return 0
   fi
   # The turn's key is that user line's uuid: the same from the last 400 lines and from the whole file,
   # so awk reads the tail first and the whole file only where the tail holds no such line. A line
@@ -279,22 +268,42 @@ compact_lock() {
   [ "$count" -lt 3 ] || return 0
   count=$((count + 1))
   printf '%s %s\n' "$turn" "$count" > "$denies" 2>/dev/null || return 0
-  local msg
-  if [ "$phase" = 2 ]; then
-    msg="Phase 2 of the compaction lock (ww3d/playbook#487): the cross-check helper is running (started ${age} minutes ago). This Bash/PowerShell call matches PLAYBOOK_LOCK_SEND_RE (/${send_re}/) and is held until the helper's result is read: ${helper}. Other tool calls pass. Valve: denial $count of 3 in this turn; after the third the rest of this turn passes."
-  else
-    msg="After the compaction this session is locked until it has read in full with the Read tool (in parts with offset and limit where a file is too large for one read):${missing}"
-    # The range as the restore hint named it; a lock without `lines` (an older restore) counts from after `from`.
-    [ -n "$lines" ] || { [[ $from =~ ^[0-9]+$ ]] && lines="$((from + 1))-$to"; } || lines="$from-$to"
-    [ -z "$helper" ] || msg="$msg"$'\n'"- the cross-check result $helper - first start the helper on transcript $t, lines $lines, after the chat-handoff skill's reference/cross-check.md (only an Agent call whose prompt names cross-check.md passes)"
-    msg="$msg"$'\n'"Sub-agents are not locked. Valve: denial $count of 3 in this turn; after the third the rest of this turn passes."
-  fi
+  local msg="After the compaction this session is locked until it has read in full with the Read tool (in parts with offset and limit where a file is too large for one read):${missing}"
+  [ "$cut" != switch ] || msg="$msg"$'\n'"After a switch the restore file is the predecessor's; where it does not apply, say why with a lone bash .claude/hooks/session-state.sh restore --none \"<reason>\"."
+  msg="$msg"$'\n'"Sub-agents are not locked. Valve: denial $count of 3 in this turn; after the third the rest of this turn passes."
   msg="${msg//\\/\\\\}"; msg="${msg//\"/\\\"}"; msg="${msg//$'\n'/\\n}"; msg="${msg//$'\r'/}"; msg="${msg//$'\t'/ }"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$msg"
   exit 0
 }
 sid_re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
 if [[ ${input:0:2000} =~ $sid_re ]]; then compact_lock "${BASH_REMATCH[1]}" || true; fi
+
+# --- step 0b: a controller reads its predecessor first (ww3d/playbook#672, decision 3) ---------------------------
+# A start of /controller-mode (the Skill call here, the typed one in the UserPromptExpansion branch above) leaves
+# <session>-restore-owed, unless the session already holds a restore (restore_done). While it stands, every call this
+# hook sees is refused but a lone
+# `session-state.sh restore ...` (reading passes: this hook never sees it); restore --from (once the restore file
+# stands) and restore --none "<reason>" remove it. Sub-agents are free; without the marker this costs one file test.
+restore_lock() { # session
+  local marker="$gate_dir/$1-restore-owed" brief="" line msg
+  local agent_re='"agent_id"[[:space:]]*:[[:space:]]*"[^"]' ctl_re='"skill"[[:space:]]*:[[:space:]]*"/?([A-Za-z0-9_.-]+:)?'"$restore_skill"'"'
+  [[ ! $input =~ $agent_re ]] || return 0
+  if [ "$call_tool" = Skill ] && [[ $input =~ $ctl_re ]]; then
+    restore_done "$1" || { mkdir -p "$gate_dir" && printf 'controller-mode' > "$marker"; } 2>/dev/null || true
+    return 0
+  fi
+  [ -f "$marker" ] || return 0
+  ! lone_restore '([[:space:]]|$)' || return 0
+  line="$(grep -m 1 -E '^predecessor: [A-Za-z0-9_.-]+ · carrier: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' \
+    "${CLAUDE_PROJECT_DIR:-$PWD}/.agent/brief.md" 2>/dev/null)" || line=""
+  [[ $line =~ ^predecessor:\ ([A-Za-z0-9_.-]+)\ ·\ carrier:\ ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+) ]] \
+    && brief=" Your start order names it: bash .claude/hooks/session-state.sh restore --from ${BASH_REMATCH[2]} --predecessor ${BASH_REMATCH[1]}"
+  msg="/controller-mode reads its predecessor first: until then every call but reading and a lone session-state.sh restore is refused. As a successor run bash .claude/hooks/session-state.sh restore --from <carrier of the seat> --predecessor <name>; at a first start without a predecessor run bash .claude/hooks/session-state.sh restore --none \"<reason>\".${brief}"
+  msg="${msg//\\/\\\\}"; msg="${msg//\"/\\\"}"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$msg"
+  exit 0
+}
+if [[ ${input:0:2000} =~ $sid_re ]]; then restore_lock "${BASH_REMATCH[1]}"; fi
 
 case "$call_tool" in
   Skill)
@@ -306,7 +315,9 @@ case "$call_tool" in
     case "$input" in
       *"gh pr create"*|*"gh pr edit"*|*"gh pr ready"*|*"gh pr review"*|*"gh pr comment"*|\
 *"gh issue create"*|*"gh issue edit"*|*"gh issue close"*|*"gh issue comment"*) ;;
-      *"gh api"*"/reviews"*) ;;
+      *gh*api*"/reviews"*) ;;
+      # a GraphQL review mutation, the query before or after the call
+      *gh*api*PullRequestReview*|*PullRequestReview*gh*api*) ;;
       # gh with a path or .exe and more than one space between the words
       *gh*pr*review*) ;;
       *) exit 0 ;;
@@ -322,12 +333,13 @@ command -v jq >/dev/null 2>&1 || exit 0
 # printed with -j (no newline at all): jq for Windows writes every newline as
 # CRLF, and a CR outside the quotes would become part of a value. An
 # unparsable payload makes jq print nothing, every field stays empty, and the
-# empty tool name below allows the call.
+# empty tool name below allows the call. Git Bash drops a CR inside eval'd quotes,
+# so the command's CRs are settled in jq: CRLF becomes LF, any other CR a blank.
 tool="" transcript="" session="" cwd="" path="" command_line="" agent="" skill_name="" mcp_owner="" mcp_repo="" mcp_pull="" mcp_method=""
-eval "$(jq -j '@sh "tool=\(.tool_name // "") transcript=\(.transcript_path // "") session=\(.session_id // "") cwd=\(.cwd // "") path=\(.tool_input.file_path // .tool_input.notebook_path // "") command_line=\(.tool_input.command // "") agent=\(.agent_id // "") skill_name=\(.tool_input.skill // "") mcp_owner=\(.tool_input.owner // "") mcp_repo=\(.tool_input.repo // "") mcp_pull=\(.tool_input.pullNumber // "" | tostring) mcp_method=\(.tool_input.method // "")"' \
+eval "$(jq -j '@sh "tool=\(.tool_name // "") transcript=\(.transcript_path // "") session=\(.session_id // "") cwd=\(.cwd // "") path=\(.tool_input.file_path // .tool_input.notebook_path // "") command_line=\(.tool_input.command // "" | split("\r\n") | join("\n") | split("\r") | join(" ")) agent=\(.agent_id // "") skill_name=\(.tool_input.skill // "") mcp_owner=\(.tool_input.owner // "") mcp_repo=\(.tool_input.repo // "") mcp_pull=\(.tool_input.pullNumber // "" | tostring) mcp_method=\(.tool_input.method // "")"' \
   <<<"$input" 2>/dev/null || true)"
 [ -n "$tool" ] || exit 0
-# Whose reads count: the main thread, or one sub-agent (see record-rule-read.sh).
+# Whose reads count: the main thread, or one sub-agent (see pb-hook post-tool).
 who="${agent:-main}"
 # A sub-agent has its own transcript next to the main one, and what it printed
 # lands there only. Measured with Claude Code 2.1.293: <main transcript without
@@ -345,104 +357,234 @@ ROOT="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 # agent to work around the gate, which costs more than the receipt is worth.
 triggers=()
 review_post=0
-cli_review=0 rv_start=0 rv_len=0
-rv_starts=() rv_lens=() code_line="" review_src="" cm_starts=() cm_lens=() asg_repos=()
+post_i=0 review_src="" asg_repos=()
 
-# The command line with every quoted span blanked to `_` (same length), so a word inside a
-# commit message or a comment body is no command. Left readable: the span after a shell flag
-# (`bash -c "..."`, `eval`, `-Command`), which is code, and a double-quoted span that substitutes.
-#
-# A `# ...` comment runs to the end of its line, quotes in it included, and is blanked too (`cm_starts` and
-# `cm_lens` say where, for `code_line`). It starts at a `#` behind an unescaped blank, or at the start,
-# outside `${...}`; in doubt the text is not cut - a false block beats a false pass.
-count_sub() { # text, needle -> global n_sub: how often the needle occurs
-  local r="${1//"$2"/}"
-  n_sub=$(((${#1} - ${#r}) / ${#2}))
+# The command, split once (ww3d/playbook#537): lib/segments.awk reads the command line in one pass and prints each
+# command in command position as a record - its words unquoted, the GH_REPO= values and the folder in scope before
+# it (the format stands at the top of segments.awk). A word inside a quoted text, a comment or a heredoc body that
+# only data takes is no command. One awk start per call that holds `gh` with `pr`, `issue` or `api`; where awk is
+# missing or fails, the review gate passes the call (fail-open); every other gate of the hook still runs.
+seg_recs=() f=()
+split_command() { # text -> global seg_recs; 1 where awk is missing or fails
+  local out ps=""
+  [ "$tool" != PowerShell ] || ps=1
+  out="$(SEG_PS="$ps" LC_ALL=C awk -f "${BASH_SOURCE[0]%/*}/lib/segments.awk" <<<"$1" 2>/dev/null)" || return 1
+  [ -z "$out" ] || mapfile -t seg_recs <<<"$out"
 }
-mask_quotes() { # text -> global masked, cm_starts, cm_lens
-  local rest="$1" out="" pre q body span lead p from idx head2 bsrun at crest cline depth=0 opens x
-  local code_re='(^|[[:space:]])(-[a-zA-Z]*c|-command|-e|/c|/k|eval)[[:space:]]*$'
-  local dq_re='^(([^"\\]|\\.)*)"'
-  cm_starts=() cm_lens=()
-  while :; do
-    pre="${rest%%[\"\']*}"
-    lead="${out: -3}"; [ -n "$out" ] || lead=$'\n'
-    p="${lead}${pre}"; from=${#lead}; at=-1
-    while :; do
-      head2="${p:from}"; head2="${head2%%#*}"
-      [ "${#head2}" -lt $((${#p} - from)) ] || break
-      idx=$((from + ${#head2})); from=$((idx + 1))
-      [[ ${p:idx-1:1} == [[:space:]] ]] || continue
-      bsrun="${p:0:idx-1}"; bsrun="${bsrun##*[!\\]}"
-      [ $((${#bsrun} % 2)) = 0 ] || continue
-      x="${p:${#lead}:idx-${#lead}}"
-      # shellcheck disable=SC2016 # `${` is counted as text
-      count_sub "$x" '${'; opens=$n_sub; count_sub "$x" '}'
-      [ $((depth + opens - n_sub)) -le 0 ] || continue
-      at=$((idx - ${#lead})); break
+rec_fields() { # record -> global f: f[1] name, f[2] flags, f[3] length, f[4] review after, f[5] GH_REPO in scope,
+  # f[6] every one in scope, f[7] folder state, f[8] index of the command word, f[9] nesting level; word k is f[9 + k]
+  local IFS=$'\037'
+  set -f
+  # shellcheck disable=SC2206 # splitting at \037 is the point here; globbing is off
+  f=($1)
+  set +f
+}
+# A `gh` record's verb: `pr <sub>`, `issue <sub>` or `api`, options and their values allowed between the words
+# (`gh -R o/r pr review 5`, `gh pr -R o/r review 5`). Sets verb ("review" for `pr review`) and verb_at (its field).
+gh_subs=" create edit ready review comment close "
+gh_verb() { # global f
+  local j=$((9 + f[8] + 1)) n=${#f[@]} w prev=0 group=""
+  verb="" verb_at=0
+  while [ "$j" -lt "$n" ]; do
+    w="${f[j],,}"
+    if [[ $w == -* ]]; then prev=1
+    elif [ -z "$group" ] && [ "$w" = api ]; then verb=api verb_at=$j; return 0
+    elif [ -z "$group" ] && [[ $w == pr || $w == issue ]]; then group=$w prev=0
+    elif [ -n "$group" ] && [[ $gh_subs == *" $w "* ]]; then
+      verb="$group $w" verb_at=$j; [ "$verb" != "pr review" ] || verb=review
+      return 0
+    elif [ "$prev" = 1 ]; then prev=0
+    else return 0; fi
+    j=$((j + 1))
+  done
+}
+# The path of a review endpoint: the PR, then a review id and its action where there are. A number given as a
+# variable (`$PR`, `${PR}`) or a substitution is one the gate cannot read: the post takes the path of an unknown PR.
+api_num='([0-9]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\(\.\.\.\))'
+api_review_re="(^|/)pulls/${api_num}/reviews(/${api_num}(/([a-z_]+))?)?/?\$"
+api_repo_re='(^|/)repos/([^/]+/[^/]+)/pulls/'
+api_subst_review_re='\$\(\.\.\.\)[^ ]*/reviews(/[^/]+(/[a-z_]+)?)?/?$'
+# GraphQL mutations by whole word; a query read from a file or a command substitution stays invisible.
+gql_post_re='(^|[^A-Za-z0-9_])(addPullRequestReview|submitPullRequestReview|updatePullRequestReview)([^A-Za-z0-9_]|$)'
+gql_dismiss_re='(^|[^A-Za-z0-9_])dismissPullRequestReview([^A-Za-z0-9_]|$)'
+# One entry per review post, `gh pr review` first, then `gh api`: the repo it names (or empty), its PR (or empty),
+# the GH_REPO= values that reach it (\035-joined) and the folder it runs in (the record's field 7).
+gh_triggers="" post_repo=() post_pull=() post_asg=() post_cd=() api_implicit=0 api_overlong=0 api_deep=0 api_param=0 dismissal=0
+# A call longer than this is read as a review post whose PR is unknown, where "review" follows it.
+api_window=8192
+# One `gh api` call with its method as gh sends it. A call that holds a substitution is read fail-closed (decision
+# log of #544, "Nachtraege aus den Review-Runden"): the commands of its substitutions (printed before it, at a higher
+# level) and the commands after it up to the next `gh api` add their words, and its endpoint is the first word that
+# names a review or graphql. Sets api_method, api_endpoint, api_field,
+# api_named (a field named event or body) and api_long.
+read_api_call() { # record index, field of the word `api` (global f is that record)
+  local r="$1" tok skip="" doubt=0 q
+  local -a ws=("${f[@]:$2+1}") sv pre=()
+  api_method="" api_endpoint="" api_field=0 api_named=0 api_long=0
+  [ "${f[3]}" -lt "$api_window" ] || api_long=1
+  if [[ ${f[2]} == *s* ]]; then
+    doubt=1; sv=("${f[@]}")
+    for ((q = r - 1; q >= 0; q--)); do
+      rec_fields "${seg_recs[q]}"
+      # Only the call's own substitutions: deeper, but read in the same pass (code read again counts 1000 more).
+      if [ "${f[9]}" -le "${sv[9]}" ] || [ $((f[9] / 1000)) != $((sv[9] / 1000)) ]; then break; fi
+      pre=("${f[@]:10}" ${pre[@]+"${pre[@]}"})
     done
-    if [ "$at" -ge 0 ]; then
-      crest="${rest:at}"; cline="${crest%%$'\n'*}"
-      out+="${rest:0:at}"; cm_starts+=("${#out}"); cm_lens+=("${#cline}")
-      out+="${cline//?/_}"; rest="${crest:${#cline}}"; depth=0
+    for ((q = r + 1; q < ${#seg_recs[@]}; q++)); do
+      rec_fields "${seg_recs[q]}"
+      if [ "${f[1]}" = gh ]; then gh_verb; [ "$verb" != api ] || break; fi
+      ws+=("${f[@]:10}")
+    done
+    f=("${sv[@]}")
+    ws=(${pre[@]+"${pre[@]}"} ${ws[@]+"${ws[@]}"})
+  fi
+  for tok in ${ws[@]+"${ws[@]}"}; do
+    tok="${tok//[\"\']/}"
+    if [ -n "$skip" ]; then
+      case "$skip:$tok" in method:*) api_method="$tok" ;; field:event=*|field:body=*) api_named=1 ;; esac
+      skip=""; continue
+    fi
+    # Short flags bundled behind gh's boolean -i (`-iX POST`, `-if k=v`) count as the last one alone.
+    if [[ $tok == -i[A-Za-z]* && $tok =~ ^-i+([A-Za-z].*)$ ]]; then tok="-${BASH_REMATCH[1]}"; fi
+    case "$tok" in
+      -X|--method) skip=method ;;
+      -X=*|--method=*) api_method="${tok#*=}" ;;
+      -X?*) api_method="${tok#-X}" ;;
+      -f|-F|--field|--raw-field) api_field=1; skip=field ;;
+      --input) api_field=1; skip=value ;;
+      -fevent=*|-Fevent=*|-fbody=*|-Fbody=*|--field=event=*|--field=body=*|--raw-field=body=*) api_field=1; api_named=1 ;;
+      -f?*|-F?*|--field=*|--raw-field=*|--input=*) api_field=1 ;;
+      -H|--header|-q|--jq|-t|--template|-p|--preview|--hostname|--cache) skip=value ;;
+      # A redirection is no endpoint; a bare operator takes the next word as its target.
+      [0-9]\>*|\>*|\<*|[0-9]\<*|\&\>*|\*\>*) [[ $tok == *[\<\>] || $tok == *\>\| ]] && skip=value ;;
+      -*) ;;
+      *)
+        if [ "$doubt" = 1 ]; then
+          [[ -z $api_endpoint && ( ${tok%%\?*} =~ $api_review_re || ${tok%%\?*} =~ (^|/)graphql/?$ \
+             || ${tok%%\?*} =~ $api_subst_review_re ) ]] && api_endpoint="$tok"
+        else
+          [ -n "$api_endpoint" ] || api_endpoint="$tok"
+        fi ;;
+    esac
+  done
+  api_method="${api_method^^}"
+}
+repo_of() { # value -> global repo_v: OWNER/REPO without quotes or host
+  repo_v="${1//[\"\']/}"
+  if [[ $repo_v == */*/* ]]; then repo_v="${repo_v#*/}"; fi
+}
+# The words of a `gh pr review` record: the repo (-R, --repo, a URL, else the GH_REPO= that reaches `gh`: the one
+# in scope, then the command's own prefix; `env -u GH_REPO` clears it) and the PR (the first number or a URL).
+# A quoted body is one word whatever it holds ("2 nits fixed" is no PR number).
+review_words() { # global f -> target_repo, target_pull
+  local k n=${#f[@]} ci=$((9 + f[8])) tk env_repo="${f[5]}" skip=0 u
+  target_repo="" target_pull=""
+  for ((k = 10; k < n; k++)); do
+    tk="${f[k]//[\"\']/}"
+    if [ "$skip" = repo ]; then target_repo="$tk"; skip=0; continue; fi
+    if [ "$skip" = unset ]; then skip=0; [ "$tk" != GH_REPO ] || env_repo=""; continue; fi
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    if [ "$k" -lt "$ci" ]; then
+      case "$tk" in
+        GH_REPO=*) env_repo="${tk#GH_REPO=}" ;;
+        -u|--unset) skip="unset" ;;
+        -uGH_REPO|--unset=GH_REPO) env_repo="" ;;
+      esac
       continue
     fi
-    # shellcheck disable=SC2016 # `${` is counted as text
-    count_sub "$pre" '${'; opens=$n_sub; count_sub "$pre" '}'
-    depth=$((depth + opens - n_sub)); [ "$depth" -ge 0 ] || depth=0
-    if [ "$pre" = "$rest" ]; then out+="$rest"; break; fi
-    q="${rest:${#pre}:1}"
-    body="${rest:${#pre}+1}"
-    if [ "$q" = '"' ]; then
-      [[ $body =~ $dq_re ]] || { out+="$rest"; break; }
-      span="${BASH_REMATCH[1]}"
-    else
-      span="${body%%"$q"*}"
-      if [ "$span" = "$body" ]; then out+="$rest"; break; fi
-    fi
-    out+="$pre"
-    # shellcheck disable=SC2016 # `$(` and a backtick are searched for as text
-    if [[ $out =~ $code_re ]] || { [ "$q" = '"' ] && [[ $span == *'$('* || $span == *'`'* ]]; }; then
-      out+="${q}${span}${q}"
-    else
-      out+="${q}${span//?/_}${q}"
-    fi
-    rest="${body:${#span}+1}"
+    if [ "$k" = "$ci" ]; then target_repo="$env_repo"; continue; fi
+    case "$tk" in
+      -R|--repo) skip=repo ;;
+      --repo=*) target_repo="${tk#--repo=}" ;;
+      -R=*) target_repo="${tk#-R=}" ;;
+      -R?*) target_repo="${tk#-R}" ;;
+      -b|--body|-F|--body-file) skip=1 ;;
+      https://*/pull/[0-9]*)
+        u="${tk#https://}"; u="${u#*/}"
+        target_repo="${u%%/pull/*}"; target_pull="${u##*/pull/}"; target_pull="${target_pull%%[!0-9]*}" ;;
+      [0-9]*) [[ $tk =~ ^[0-9]+$ && -z $target_pull ]] && target_pull="$tk" ;;
+    esac
   done
-  masked="$out"
+  return 0
 }
-# `gh pr review` at a command position: the start, after a separator, a keyword or an environment
-# assignment / wrapper; a path before `gh` and `.exe` after it are fine, several spaces too.
-gh_nl=$'\n'
-gh_path='([^[:space:];|&(){}`]*[/\\])?'
-# A wrapper with its options (`sudo -u x`, `env -i`, `timeout 5`, `xargs -n 1`), as guard-kill.sh reads them.
-gh_opt='([[:space:]]+-[^[:space:];|&]+([[:space:]]+[^[:space:];|&-][^[:space:];|&]*)?)*'
-gh_wrap="${gh_path}(sudo|doas|env|command|time|nohup|timeout|xargs|nice|ionice|stdbuf|setsid|exec)${gh_opt}([[:space:]]+[0-9][0-9.]*[smhd]?)?"
-# Options may stand after `gh` and after `pr` (`gh -R o/r pr review 5`, `gh pr -R o/r review 5`).
-# A shell flag that introduces code (`-Command`, `-c`, `-lc`, `/c`, `/k`) stands at a command position too,
-# quoted or not. Matched without regard to case.
-gh_review_re="(^|[;&|(\`{\"'${gh_nl}]|(^|[[:space:]])(then|do|else|-[a-z]*c|-command|/c|/k|eval)|!)[[:space:]]*(([a-zA-Z_][a-zA-Z0-9_]*=[^[:space:];|&]*|${gh_wrap})[[:space:]]+)*${gh_path}gh(\.exe)?${gh_opt}[[:space:]]+pr${gh_opt}[[:space:]]+review([[:space:]]|\$)"
-# `code_line` is the command line the target is read from: the comments blanked at the places `mask_quotes` found.
-blank_comments() { # global review_src, cm_starts, cm_lens -> code_line
-  local i c
-  code_line="$review_src"
-  for i in "${!cm_starts[@]}"; do
-    c="${code_line:cm_starts[i]:cm_lens[i]}"
-    code_line="${code_line:0:cm_starts[i]}${c//?/ }${code_line:cm_starts[i]+cm_lens[i]}"
+# Every review post of the command: each `gh pr review`, and each `gh api` write that creates, submits or edits a
+# review; a dismissal is the merger's step and owes `controller` alone; a read and a deletion owe nothing.
+find_posts() { # global seg_recs, command_line
+  local r gql=0
+  local -a api_repo=() api_pull=() api_asg=() api_cd=()
+  for r in "${!seg_recs[@]}"; do
+    case "${seg_recs[r]}" in
+      C$'\037'gh$'\037'*) ;;
+      # Code nested too deep to be read, or a ${...} that is not read with the text after it, may hold a post: read
+      # as one whose PR is unknown (fail-closed).
+      C$'\037'$'\037'[dp]$'\037'*)
+        api_pull+=(""); api_repo+=(""); api_asg+=(""); api_cd+=("")
+        case "${seg_recs[r]}" in C$'\037'$'\037'd*) api_deep=1 ;; *) api_param=1 ;; esac
+        # The other gh commands it may hold are matched in its raw text.
+        case "${seg_recs[r]}" in *"gh pr create"*|*"gh pr edit"*|*"gh pr ready"*) gh_triggers+=" pr evidence" ;; esac
+        case "${seg_recs[r]}" in *"gh issue create"*|*"gh issue edit"*|*"gh issue close"*) gh_triggers+=" carrier" ;; esac
+        case "${seg_recs[r]}" in *"gh pr comment"*|*"gh issue comment"*) gh_triggers+=" evidence" ;; esac
+        continue ;;
+      *) continue ;;
+    esac
+    rec_fields "${seg_recs[r]}"
+    gh_verb
+    case "$verb" in
+      "pr create"|"pr edit"|"pr ready") gh_triggers+=" pr evidence" ;;
+      "issue create"|"issue edit"|"issue close") gh_triggers+=" carrier" ;;
+      # A comment is the CLI's counterpart of the MCP add_issue_comment.
+      "pr comment"|"issue comment") gh_triggers+=" evidence" ;;
+    esac
+    if [ "$verb" = review ]; then
+      review_words
+      post_repo+=("$target_repo"); post_pull+=("$target_pull"); post_asg+=("${f[6]}"); post_cd+=("${f[7]}")
+      continue
+    fi
+    [ "$verb" = api ] || continue
+    # Flags, methods and endpoints compare without case, as gh reads them.
+    shopt -s nocasematch
+    read_api_call "$r" "$verb_at"
+    classify_api_call
+    shopt -u nocasematch
   done
+  # A GraphQL post carries node ids only, no PR number: it takes the path of a post whose PR is unknown.
+  if [ "$gql" = 1 ]; then
+    if [[ $command_line =~ $gql_post_re ]]; then api_pull+=(""); api_repo+=(""); api_asg+=(""); api_cd+=(""); fi
+    if [[ $command_line =~ $gql_dismiss_re ]]; then dismissal=1; fi
+  fi
+  post_repo+=(${api_repo[@]+"${api_repo[@]}"}); post_pull+=(${api_pull[@]+"${api_pull[@]}"})
+  post_asg+=(${api_asg[@]+"${api_asg[@]}"}); post_cd+=(${api_cd[@]+"${api_cd[@]}"})
 }
-# Every `gh pr review` of the masked text, not only the first: where each match starts in the command
-# line (rv_starts) and how long it is (rv_lens). The text behind a match is searched behind a dummy
-# prefix, so its first characters never count as the start of a command.
-find_reviews() { # global masked
-  local rest="$masked" m pre consumed=0 dummy=0
-  rv_starts=() rv_lens=()
-  while [[ $rest =~ $gh_review_re ]]; do
-    m="${BASH_REMATCH[0]}"; pre="${rest%%"$m"*}"
-    rv_starts+=("$((consumed + ${#pre} - dummy))"); rv_lens+=("${#m}")
-    consumed=$((consumed + ${#pre} + ${#m} - dummy))
-    rest="-_${rest:${#pre}+${#m}}"; dummy=2
-  done
+classify_api_call() { # global f, api_* of read_api_call -> api_repo, api_pull, api_asg, api_cd, gql, dismissal
+  local path pull own k
+  if [ "$api_long" = 1 ] && [ "${f[4]}" = r ]; then
+    api_pull+=(""); api_repo+=(""); api_asg+=(""); api_cd+=(""); api_overlong=1; return 0
+  fi
+  path="${api_endpoint%%\?*}"
+  if [[ $path =~ (^|/)graphql/?$ ]]; then gql=1; return 0; fi
+  # A substitution that stands for the start of the path (`"$(...)/reviews"`) names a review of an unknown PR.
+  if ! [[ $path =~ $api_review_re ]] && [[ $path =~ $api_subst_review_re ]]; then path="pulls/\$(...)/reviews${path##*/reviews}"; fi
+  [[ $path =~ $api_review_re ]] || return 0
+  case "${api_method:-x}:${BASH_REMATCH[6]}" in
+    GET:*|HEAD:*|DELETE:*) return 0 ;;
+    x:*) [ "$api_field" = 1 ] || return 0 ;;
+  esac
+  if [ "${BASH_REMATCH[6]}" = dismissals ]; then dismissal=1; return 0; fi
+  [ -n "$api_method" ] || [ -n "${BASH_REMATCH[4]}" ] || [ "$api_named" = 1 ] || api_implicit=1
+  pull="${BASH_REMATCH[2]}"; [[ $pull =~ ^[0-9]+$ ]] || pull=""
+  api_pull+=("$pull")
+  if [[ $path =~ $api_repo_re ]] && [[ ${BASH_REMATCH[2]} != *'{'* ]]; then
+    api_repo+=("${BASH_REMATCH[2]}"); api_asg+=(""); api_cd+=("")
+  else
+    # gh fills `{owner}/{repo}` from GH_REPO - the ones in scope and the call's own prefix, the last one wins -
+    # or from the folder it runs in.
+    own=""
+    for ((k = 10; k < 9 + f[8]; k++)); do
+      [[ ${f[k]} == GH_REPO=* ]] || continue
+      repo_of "${f[k]#GH_REPO=}"; own="$repo_v"; f[6]+="${f[6]:+$'\035'}$repo_v"
+    done
+    api_repo+=("${own:-${f[5]}}"); api_asg+=("${f[6]}"); api_cd+=("${f[7]}")
+  fi
 }
 add_trigger() {
   local existing
@@ -452,16 +594,11 @@ add_trigger() {
   triggers+=("$1")
 }
 
-# One spelling for both sides of the project-root comparison: backslashes
-# become slashes, a drive letter D:/x becomes /D/x (the Git Bash / MSYS form,
-# so either spelling meets the other), and a trailing slash goes.
-normalize_path() {
-  local p="${1//\\//}"
-  case "$p" in
-    [A-Za-z]:/*) p="/${p:0:1}${p:2}" ;;
-  esac
-  normalized="${p%/}"
-}
+# The path form of both sides of the project-root comparison stands in lib/pathform.sh (shared with
+# record-rule-read.sh); without it, no path is judged and the call passes.
+pathform=0
+# shellcheck source=SCRIPTDIR/lib/pathform.sh
+if . "${BASH_SOURCE[0]%/*}/lib/pathform.sh" 2>/dev/null; then pathform=1; fi
 
 case "$tool" in
   # Any GitHub MCP server, whatever the harness calls it: mcp__github__* in
@@ -485,41 +622,38 @@ case "$tool" in
     esac
     ;;
   Bash|PowerShell)
-    case "$command_line" in
-      *"gh pr create"*|*"gh pr edit"*|*"gh pr ready"*) add_trigger pr; add_trigger evidence ;;
-    esac
-    # `gh pr review` counts where a command stands - not inside a quoted commit message or comment.
-    # The raw-text hint keeps the masking off every call that cannot hold the words.
+    # Every gh command counts where a command stands - not inside a quoted commit message, a comment or a heredoc
+    # body that only data takes (lib/heredoc.sh; where it cannot be loaded, every body counts). The raw-text hint
+    # keeps the segmenter off every call that cannot hold the words; where awk is missing or fails, the pr, issue and
+    # comment commands are matched in the raw text and the review gate passes the call.
+    review_src="$command_line"
     shopt -s nocasematch
-    if [[ $command_line == *gh*pr*review* ]]; then
-      review_src="$command_line"
-      mask_quotes "$review_src"
-      blank_comments
-      find_reviews
+    if [[ $command_line == *gh*pr* || $command_line == *gh*issue* || $command_line == *gh*api* ]]; then
       shopt -u nocasematch
-      if [ "${#rv_starts[@]}" -gt 0 ]; then
-        add_trigger review; add_trigger evidence; review_post=1; cli_review=1
+      if [ "$tool" = Bash ] && [[ $command_line == *'<<'* ]]; then
+        hd_out=""
+        # shellcheck source=SCRIPTDIR/lib/heredoc.sh
+        if . "${BASH_SOURCE[0]%/*}/lib/heredoc.sh" 2>/dev/null; then strip_heredocs "$command_line"; review_src="$hd_out"; fi
+      fi
+      if split_command "$review_src"; then
+        find_posts
+        if [ "${#post_pull[@]}" -gt 0 ]; then add_trigger review; add_trigger evidence; review_post=1; fi
+        if [ "$dismissal" = 1 ]; then add_trigger controller; fi
+        for t in $gh_triggers; do add_trigger "$t"; done
+      else
+        case "$command_line" in
+          *"gh pr create"*|*"gh pr edit"*|*"gh pr ready"*) add_trigger pr; add_trigger evidence ;;
+        esac
+        case "$command_line" in
+          *"gh issue create"*|*"gh issue edit"*|*"gh issue close"*) add_trigger carrier ;;
+        esac
+        # A comment is the CLI's counterpart of the MCP add_issue_comment above.
+        case "$command_line" in
+          *"gh pr comment"*|*"gh issue comment"*) add_trigger evidence ;;
+        esac
       fi
     fi
     shopt -u nocasematch
-    # The reviews endpoint through `gh api` is the same post. A request without a body field
-    # is a read (GET), so only an explicit POST, a field or an input file counts.
-    if [[ $command_line == *"gh api"* && $command_line =~ pulls/[0-9]+/reviews ]]; then
-      shopt -s nocasematch
-      case "$command_line" in
-        *"-X GET"*|*"--method GET"*|*"--method=GET"*) ;;
-        *"-X POST"*|*"-XPOST"*|*"--method POST"*|*"--method=POST"*|*" -f "*|*" -F "*|*"--field"*|*"--raw-field"*|*"--input"*)
-          add_trigger review; add_trigger evidence; review_post=1 ;;
-      esac
-      shopt -u nocasematch
-    fi
-    case "$command_line" in
-      *"gh issue create"*|*"gh issue edit"*|*"gh issue close"*) add_trigger carrier ;;
-    esac
-    # A comment is the CLI's counterpart of the MCP add_issue_comment above.
-    case "$command_line" in
-      *"gh pr comment"*|*"gh issue comment"*) add_trigger evidence ;;
-    esac
     ;;
   # A skill of the table (top of this file) raises its trigger (ww3d/playbook#526); any other skill raises nothing.
   Skill)
@@ -532,21 +666,12 @@ case "$tool" in
     ;;
   Write|Edit|NotebookEdit)
     # Only files inside the project: a scratch file in TMPDIR is not repository
-    # work and owes no rule reading.
-    normalize_path "$ROOT"; root_n="$normalized"
-    normalize_path "$path"; path_n="$normalized"
-    # A drive letter on either side means Windows, whose paths compare without
-    # regard to case (D:\Repo and d:\repo are the same file); anywhere else the
-    # comparison stays exact.
-    case "$ROOT$path" in
-      *[A-Za-z]:[\\/]*) shopt -s nocasematch ;;
-    esac
-    if [[ $path_n == "$root_n"/* ]]; then
-      relative="${path_n:${#root_n}+1}"
+    # work and owes no rule reading. On Windows the comparison ignores case (lib/pathform.sh).
+    if [ "$pathform" = 1 ] && path_under "$ROOT" "$path"; then
+      relative="$pf_rel"
+      [ "$pf_ci" = 0 ] || shopt -s nocasematch
       case "$relative" in
-        # ist-stand-* is the old name, read until playbook 26.0.0 (ww3d/playbook#356); audit/ is
-        # the old place, read until playbook 26.0.0, the first MAJOR after the move.
-        docs/audit/state-*|docs/audit/ist-stand-*|audit/state-*|audit/ist-stand-*) add_trigger audit ;;
+        docs/audit/state-*) add_trigger audit ;;
       esac
       case "$relative" in
         *.md) add_trigger docs ;;
@@ -559,7 +684,7 @@ esac
 
 # Only triggers whose rule file this repository carries, and which this reader
 # has not already been found to have read, can block. The state is one marker
-# per session, reader and trigger: written by record-rule-read.sh on a real
+# per session, reader and trigger: written by pb-hook post-tool on a real
 # read, or here when a receipt is found in the transcript - so each trigger
 # costs at most one transcript read per session rather than one per tool call
 # (a session editing fifty files reads its transcript once for "code", not
@@ -581,7 +706,7 @@ fi
 # A consumer's own rule under .agents/rules/local/ is gated where its frontmatter says: `gate: <action>`, one or
 # more of the actions mapped above (comma-separated, e.g. `gate: docs, code`), and it blocks that action like the
 # playbook rule of the same name does. A local rule without `gate` stands in the index and is read from there;
-# the hook cannot know its action. Its marker is `local-<trigger>` (record-rule-read.sh), so a local file never
+# the hook cannot know its action. Its marker is `local-<trigger>` (pb-hook post-tool), so a local file never
 # stands in for a playbook rule. Read with bash builtins, and only where the directory exists.
 rule_triggers=() rule_paths_all=() rule_marks=()
 for trigger in ${triggers[@]+"${triggers[@]}"}; do
@@ -619,7 +744,7 @@ local_gate() { # file -> global lgate: the actions of `gate:` in the frontmatter
 }
 # A gate action the hook does not map can never block. The note goes to stderr with exit 0, which Claude Code writes
 # only to its debug log: the typo fails where the generator reads the file (`update-rule-index.ps1 -Check`).
-gate_actions=",agents,audit,carrier,code,docs,evidence,pr,review,session,"
+gate_actions=",agents,audit,carrier,code,controller,docs,evidence,pr,review,session,"
 note_unknown_gate() { # file
   local a parts=()
   IFS=, read -ra parts <<<"$lgate"
@@ -676,13 +801,13 @@ done
 #     out of the model as thinking and then never lands in the transcript as
 #     text, so an echoed receipt is the dependable way;
 #     but a command that merely carries the line as data does not count
-#     (issue ww3d/playbook#273) - a `gh pr comment --body "... rule | ..."` about to run
+#     (issue ww3d/playbook#273) - a `gh pr comment --body` holding the line, about to run,
 #     would otherwise unlock itself, a refused one would unlock everything
 #     after it, and `cat > f <<EOF` would count a file write. Neither of those
 #     prints the line back, which is what the result check asks for.
 #
-# Only what stands after the newest compaction counts. .agents/rules/session.md,
-# section "Pasted Texts and Compaction", has every point-of-use receipt
+# Only what stands after the newest compaction counts. AGENTS.md, core rule 2,
+# has every point-of-use receipt
 # lapse at a compaction; the transcript file runs on through it, so the cut is
 # read from the file itself. Claude Code marks a compaction twice, measured on
 # Windows transcripts (Claude Code 2.1.281, 25 compactions): a line
@@ -696,13 +821,13 @@ done
 # verbatim; the tool_use and its tool_result both carry it); jq then judges only
 # those few lines, one at a time (-R + fromjson?), so one truncated line - a
 # write in progress - is skipped rather than failing the whole read (as in
-# require-receipt.sh). The jq step is what keeps any other line -
+# pb-hook stop). The jq step is what keeps any other line -
 # the hook's own denial quotes the receipt line - from counting.
 receipted=""
 read_receipts() { # file paths whose receipt is asked for
   local needles=() out status path
   [ -n "$transcript" ] && [ -f "$transcript" ] || return 1
-  for path in "$@"; do needles+=(-e "rule | ${path} |" -e "+ ${path#.agents/rules/} "); done
+  for path in "$@"; do needles+=(-e "+ ${path#.agents/rules/} "); done
   needles+=(-e "compact_boundary" -e "SessionStart:compact")
   # The trailer line carries both exit codes out of the substitution: grep 1 is
   # "no line matched", a positive finding that no receipt exists; grep 2 is a
@@ -728,15 +853,12 @@ read_receipts() { # file paths whose receipt is asked for
       | def esc: gsub("(?<c>[.*+?^$()\\[\\]{}|\\\\/])"; "\\\(.c)");
         def bare($line): gsub("\\r"; "") | test("(^|\\n)" + $line + "( |\\n|$)");
         $ARGS.positional[] as $rule
-      | ("rule | " + $rule + " |") as $n
       | ("\\+ " + ($rule | ltrimstr(".agents/rules/") | esc) + " +[^ \\n]+ +[0-9a-f]{7,40} +read") as $line
       | select($said | any(
-            (.type == "text" and (.text | type == "string")
-             and ((.text | contains($n)) or (.text | bare($line))))
+            (.type == "text" and (.text | type == "string") and (.text | bare($line)))
          or (.type == "tool_use" and (.id | type == "string")
              and (.input.command? | type == "string")
-             and (((.input.command | contains($n)) and ($printed[.id] // "" | contains($n)))
-                  or ((.input.command | test($line)) and ($printed[.id] // "" | bare($line)))))))
+             and (.input.command | test($line)) and ($printed[.id] // "" | bare($line)))))
       | $rule
     ' --args "$@" 2>/dev/null
     printf '\n#status %s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}")" || return 1
@@ -751,7 +873,19 @@ read_receipts() { # file paths whose receipt is asked for
 
 emit_decision() { # deny|allow-with-warning, text
   if [ "$1" = deny ]; then
-    [ -z "$started_now" ] || rm -f "$started_now" 2>/dev/null || true
+    # A field without a method makes gh send a POST: the way out for a read, said with every denial of such a call.
+    if [ "$api_implicit" = 1 ]; then
+      set -- "$1" "$2 Only reading the reviews? A field without --method makes gh api send a POST; add --method GET."
+    fi
+    if [ "$api_deep" = 1 ]; then
+      set -- "$1" "$2 Code nested more than 16 levels deep (bash -c, eval, iex) is not read and counts as a review post."
+    fi
+    if [ "$api_param" = 1 ]; then
+      set -- "$1" "$2 A \${...} holding a quote, backslash, backtick, \$( or \$' is not read: from it on, the command counts as a review post."
+    fi
+    if [ "$api_overlong" = 1 ]; then
+      set -- "$1" "$2 A gh api call longer than ${api_window} bytes is read as a review post: put long field values in a file (-F body=@file)."
+    fi
     jq -cn --arg reason "$2" '{
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -775,7 +909,10 @@ deny_unread() {
       why=" The session started '${owed_cmds[$i]}' (UserPromptExpansion of ${owed_cmds[$i]}), which owes this read; reading the file lifts the block."
     fi
   done
-  emit_decision deny "Point-of-use rule gate (AGENTS.md, section \"Session Start: Read Before Anything Else\", step 3): this is the first '${trigger}' action of the session and '${rule}' (blob ${sha:-unknown}) has not been read. Read it in full with the Read tool, then retry this call.${why}"
+  if [ "$trigger" = controller ] && [ "$dismissal" = 1 ]; then
+    why+=" A review's dismissal is the merger's step; its procedure stands in .claude/skills/controller-mode/SKILL.md, Schritt 5 (Merge)."
+  fi
+  emit_decision deny "Point-of-use rule gate (AGENTS.md, section \"Rule Files\"): this is the first '${trigger}' action of the session and '${rule}' (blob ${sha:-unknown}) has not been read. Read it in full with the Read tool, then retry this call.${why}"
 }
 
 # Rule gate: every pending trigger needs its read marker (checked above) or a receipt in the transcript.
@@ -875,93 +1012,26 @@ read_review_heads() { # sets review_heads ("owner/repo#n sha" lines); 1 when unr
   review_heads=$'\n'"${out%#status *}"
 }
 
-# The PR a review post names: sets target_repo ("owner/repo" or empty) and target_pull
-# (number or empty). From the connector's input, the endpoint of a `gh api` call, or the
-# `gh pr review` words.
+# The PR a review post names: sets target_repo ("owner/repo" or empty), target_pull (number or empty), asg_repos
+# (the GH_REPO= values that reach the call: any one that names another repo blocks) and cd_state (the folder it runs
+# in, field 7 of its record). From the connector's input, or from the post's entry of find_posts.
 parse_review_target() {
-  target_repo="" target_pull=""
+  target_repo="" target_pull="" asg_repos=() cd_state=""
   if [ "$review_via" = mcp ]; then
     [ -z "$mcp_owner" ] || [ -z "$mcp_repo" ] || target_repo="${mcp_owner}/${mcp_repo}"
     target_pull="$mcp_pull"
     return 0
   fi
-  local api_repo_re='repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/reviews'
-  local api_pull_re='pulls/([0-9]+)/reviews'
-  if [ "$review_via" = api ]; then
-    if [[ $command_line =~ $api_repo_re ]]; then
-      target_repo="${BASH_REMATCH[1]}"; target_pull="${BASH_REMATCH[2]}"
-    elif [[ $command_line =~ $api_pull_re ]]; then
-      target_pull="${BASH_REMATCH[1]}"
-    fi
-    return 0
-  fi
-  local after seg tk u skip=0
-  after="${code_line:rv_start+rv_len}"
-  # A quoted body is one argument whatever it holds ("2 nits fixed" is no PR number).
-  local body_re='(-b|--body)[[:space:]=]*("[^"]*"|'\''[^'\'']*'\'')'
-  while [[ $after =~ $body_re ]]; do after="${after/"${BASH_REMATCH[0]}"/ }"; done
-  seg="${after%%[;|&]*}"; seg="${seg%%$'\n'*}"
-  # The options between `gh` and `review` count too (`gh -R o/r pr review 5`), and so does a `GH_REPO=` assignment
-  # in front of `gh`; an earlier one in the command is the same target (below), `env -u GH_REPO` clears it.
-  # Read from the LAST `gh` word of the match: a token, not a substring (`ghost/x` is no `gh`).
-  local real_match="${code_line:rv_start:rv_len}" base env_repo="" i=0 px="${masked:0:rv_start}" nm
-  asg_repos=()
-  local asg_re='(^|[[:space:];|&(`{])GH_REPO=([^[:space:];|&]*)' grp_re='\([^()]*\)' g gpre at=0
-  local -a words
-  # Every `GH_REPO=` assignment earlier in the command is collected (`asg_repos`), the latest is the target, and
-  # one that names another repo blocks in review_gate: whether an `export`, `declare -x`, `set -a` or a command
-  # prefix makes it reach `gh` is not parsed (a false block in the rare case where it does not). Read from the
-  # masked text, so a quoted one is no assignment, and with the (sub)shells
-  # that ended before `gh` blanked, whose variables do not reach it; the value is read from `code_line`.
-  while [[ $px =~ $grp_re ]]; do
-    g="${BASH_REMATCH[0]}"; gpre="${px%%"$g"*}"
-    px="${gpre}${g//?/ }${px:${#gpre}+${#g}}"
-  done
-  while [[ ${px:at} =~ $asg_re ]]; do
-    g="${BASH_REMATCH[2]}"; gpre="${px:at}"; gpre="${gpre%%"${BASH_REMATCH[0]}"*}"
-    at=$((at + ${#gpre} + ${#BASH_REMATCH[0]} - ${#g}))
-    env_repo="${code_line:at:${#g}}"; env_repo="${env_repo//[\"\']/}"
-    asg_repos+=("$env_repo")
-    at=$((at + ${#g}))
-  done
+  target_repo="${post_repo[post_i]}"; target_pull="${post_pull[post_i]}"; cd_state="${post_cd[post_i]}"
+  local IFS=$'\035'
   set -f
-  # shellcheck disable=SC2206 # word splitting is the point here; globbing is off
-  words=($real_match)
-  nm="${#words[@]}"
-  # shellcheck disable=SC2206
-  words+=($seg)
-  for tk in "${words[@]}"; do
-    tk="${tk//[\"\']/}"
-    i=$((i + 1))
-    if [ "$skip" = repo ]; then target_repo="$tk"; skip=0; continue; fi
-    if [ "$skip" = unset ]; then skip=0; [ "$tk" != GH_REPO ] || env_repo=""; continue; fi
-    if [ "$skip" = 1 ]; then skip=0; continue; fi
-    if [ "$i" -le "$nm" ]; then
-      case "$tk" in
-        GH_REPO=*) env_repo="${tk#GH_REPO=}"; continue ;;
-        -u|--unset) skip="unset"; continue ;;
-        -uGH_REPO|--unset=GH_REPO) env_repo=""; continue ;;
-      esac
-      base="${tk##*[;&|(\`{]}"; base="${base##*[/\\]}"; base="${base,,}"
-      case "$base" in gh|gh.exe) target_repo="$env_repo"; continue ;; esac
-    fi
-    case "$tk" in
-      -R|--repo) skip=repo ;;
-      --repo=*) target_repo="${tk#--repo=}" ;;
-      -R=*) target_repo="${tk#-R=}" ;;
-      -R?*) target_repo="${tk#-R}" ;;
-      -b|--body|-F|--body-file) skip=1 ;;
-      https://*/pull/[0-9]*)
-        u="${tk#https://}"; u="${u#*/}"
-        target_repo="${u%%/pull/*}"; target_pull="${u##*/pull/}"; target_pull="${target_pull%%[!0-9]*}" ;;
-      [0-9]*) [[ $tk =~ ^[0-9]+$ && -z $target_pull ]] && target_pull="$tk" ;;
-    esac
-  done
+  # shellcheck disable=SC2206 # splitting at \035 is the point here; globbing is off
+  asg_repos=(${post_asg[post_i]})
   set +f
 }
 
 # The skill's reference files a review post rests on. Each one counts when this reader read it
-# in full (the marker record-rule-read.sh leaves) or printed its receipt line like a rule file;
+# in full (the marker pb-hook post-tool leaves) or printed its receipt line like a rule file;
 # a receipt found is remembered as the marker. Fail-open where the transcript cannot be read.
 require_skill_references() {
   local ref path sha missing=() paths=()
@@ -990,14 +1060,40 @@ require_skill_references() {
 }
 
 gate_notes=()
+declare -A origin_of=()
 # The PR of the review post at hand: sets `post_key` ("owner/repo#number", or empty when the post names no
 # PR). A post that names no repo takes the origin remote's.
 resolve_review_target() {
-  local url
+  local url d=""
   parse_review_target
+  repo_of "$target_repo"; target_repo="$repo_v"
+  # No repo named, but a change of folder before the call: gh takes the repo of that folder (`I`: one it cannot read).
+  if [ -z "$target_repo" ] && [ "$review_via" != mcp ] && [ -n "$cd_state" ]; then
+    case "$cd_state" in
+      I) ;;
+      D/*|D[A-Za-z]:*) d="${cd_state#D}" ;;
+      *) d="${cwd:-$ROOT}"; d="${d%/}/${cd_state#D}" ;;
+    esac
+    # The origin of a folder is read once per command, however many posts run in it.
+    url=""
+    if [ -n "$d" ]; then
+      if [ -z "${origin_of[$d]+x}" ]; then origin_of[$d]="$(git -C "$d" remote get-url origin 2>/dev/null || true)"; fi
+      url="${origin_of[$d]}"
+    fi
+    if [[ ${url//$'\r'/} =~ github\.com[:/]([^/]+/[^/]+)$ ]]; then target_repo="${BASH_REMATCH[1]%.git}"
+    else
+      emit_decision deny "Review gate: a change of folder before this review post (${d:-a folder that cannot be read}) leaves its repository unknown. Name it: -R <owner>/<repo> for gh pr review, repos/<owner>/<repo>/... for gh api."
+      exit 0
+    fi
+  fi
   if [ -z "$target_repo" ]; then
-    url="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
-    if [[ ${url//$'\r'/} =~ github\.com[:/]([^/]+/[^/]+)$ ]]; then target_repo="${BASH_REMATCH[1]%.git}"; fi
+    # The origin remote is read once per command, however many posts name no repo.
+    if [ -z "${origin_repo+x}" ]; then
+      origin_repo=""
+      url="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
+      if [[ ${url//$'\r'/} =~ github\.com[:/]([^/]+/[^/]+)$ ]]; then origin_repo="${BASH_REMATCH[1]%.git}"; fi
+    fi
+    target_repo="$origin_repo"
   fi
   post_key=""
   if [ -n "$target_repo" ] && [ -n "$target_pull" ]; then post_key="${target_repo}#${target_pull}"; fi
@@ -1021,6 +1117,7 @@ has_review_line() { # key
 # head the forge could not answer. The clock is `RULE_GATE_NOW_EPOCH` (epoch seconds) when set, otherwise `date +%s`
 # - a program a test replaces by a stand-in on PATH - so no test has to wait for time to pass.
 forge_budget=15 forge_deadline=0
+declare -A head_of=() # the readable current head per PR key, for the round gate
 read_clock() { if [ -n "${RULE_GATE_NOW_EPOCH:-}" ]; then now_s="$RULE_GATE_NOW_EPOCH"; else now_s="$(date +%s 2>/dev/null)" || now_s="${EPOCHSECONDS:-$SECONDS}"; fi; }
 check_review_head() { # key
   local key="$1" repo pull view="" line sha current=0 left
@@ -1034,6 +1131,7 @@ check_review_head() { # key
     gate_notes+=("Review gate: the PR head could not be read from the forge (gh missing, offline or unknown PR); the head of ${key} was not compared with '/pr-poll-review'.")
     return 0
   fi
+  head_of["$key"]="$view"
   shopt -s nocasematch
   while IFS=' ' read -r line sha; do
     if [ -n "$line" ] && [[ $line == "$key" ]] && [ "$sha" = "$view" ]; then current=1; break; fi
@@ -1041,6 +1139,106 @@ check_review_head() { # key
   shopt -u nocasematch
   if [ "$current" = 1 ]; then return 0; fi
   emit_decision deny "Review gate: ${key} has a new head (${view}) since '/pr-poll-review' ran for it. Run the skill again for the current head, then post."
+  exit 0
+}
+
+# The round gate. A PR's rounds are the distinct commits its reviews carry a body for (a dismissed review counts);
+# a post at a head that already has one is no new round. Once three rounds stand (`round_limit`: the post would be the
+# fourth), or two when the last two name the same `Fehlerart` in an `issue:` (the post would be the third), a post at a
+# new head waits for the controller's note: a comment at the tracking issue the PR body names with Closes or Refs (at
+# the PR itself where it names none), a line of its own,
+# `Review-Round-Decision: #<pr> round <n> recut|continue: <reason>`, which frees round <n> only.
+# The reads share the command's deadline; what the forge does not answer lets the post through, said in a note.
+round_limit=3
+forge_out=""
+forge_get() { # gh api arguments -> forge_out; status 1 when the forge did not answer in the time left
+  local left
+  read_clock; left=$((forge_deadline - now_s))
+  if [ "$left" -le 0 ] || ! command -v gh >/dev/null 2>&1; then return 1; fi
+  forge_out="$({ cd "$ROOT" 2>/dev/null && timeout "$left" gh api "$@" 2>/dev/null; })" || return 1
+  forge_out="${forge_out//$'\r'/}"
+}
+# jq text for both kinds of comment: the normalised value of each `Fehlerart` line inside an `issue:`.
+# shellcheck disable=SC2016 # jq programs: their $ names are jq variables
+round_defs='def norm: ascii_downcase | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+  def pre: "^[\\s>*_-]*(?:[0-9]+[.)]\\s*)?";
+  def lbl: pre + "(issue|nitpick|question|suggestion|praise|thought|todo|chore|note)\\s*(\\([^)]*\\))?[*_]*\\s*:";
+  def arts: reduce (split("\n")[]) as $l ({inIssue: false, out: []};
+    if ($l | test(lbl; "i")) then .inIssue = ($l | test(pre + "issue\\s*(\\([^)]*\\))?[*_]*\\s*:"; "i"))
+    elif .inIssue and ($l | test(pre + "fehlerart[*_]*\\s*:"; "i")) then
+      .out += [$l | sub(pre + "fehlerart[*_]*\\s*:[*_]*"; ""; "i") | norm | select(. != "")]
+    else . end) | .out;'
+# shellcheck disable=SC2016
+rounds_prog="$round_defs"'
+  (add // []) | map(select(.commit_id != null and ((.body // "") | test("\\S"))))
+  | reduce .[] as $r ([]; (map(.c) | index($r.commit_id)) as $i
+      | if $i == null then . + [{c: $r.commit_id, ids: [$r.id], a: ($r.body | arts)}]
+        else .[$i].ids += [$r.id] | .[$i].a += ($r.body | arts) end)
+  | length, (map(.c == $h) | any), tojson'
+# shellcheck disable=SC2016
+repeat_prog="$round_defs"'
+  (add // []) as $pc
+  | $rounds | map(. as $r | .a += ([$pc[] | select(.pull_request_review_id as $x | $r.ids | index($x) != null)
+      | (.body // "") | arts] | add // []))
+  | (.[-2].a // []) as $x | (.[-1].a // []) as $y | [$x[] | select(. as $v | $y | index($v) != null)] | first // empty'
+# shellcheck disable=SC2016
+note_prog='(add // []) | [.[] | (.body // "") | split("\n")[]
+  | select(test("^\\s*Review-Round-Decision:\\s*#\($pull)\\s+round\\s+\($want)\\s+(recut|continue):\\s*\\S"))] | length'
+round_unread() { gate_notes+=("Review gate: the review rounds of ${1} were not checked: ${2}."); } # key, why
+check_round_gate() { # key
+  local key="$1" repo pull head out n="" counted="" rounds="" why next line ref r issues=() seen found=0 unread=0 irepo inum fence=0
+  head="${head_of[$key]:-}"
+  if [ -z "$head" ]; then return 0; fi
+  repo="${key%#*}"; pull="${key##*#}"
+  forge_get "repos/${repo}/pulls/${pull}/reviews" --paginate \
+    || { round_unread "$key" "the reviews could not be read from the forge"; return 0; }
+  out="$(printf '%s' "$forge_out" | jq -sr --arg h "$head" "$rounds_prog" 2>/dev/null)" || out=""
+  out="${out//$'\r'/}"
+  { read -r n; read -r counted; read -r rounds; } <<<"$out" || true
+  if ! [[ $n =~ ^[0-9]+$ ]]; then round_unread "$key" "the reviews are not readable JSON"; return 0; fi
+  if [ "$counted" = true ] || [ "$n" -lt 2 ]; then return 0; fi
+  next=$((n + 1))
+  if [ "$n" -ge "$round_limit" ]; then
+    why="${n} review rounds stand; this post is round ${next}"
+  else
+    forge_get "repos/${repo}/pulls/${pull}/comments" --paginate \
+      || { round_unread "$key" "the inline comments could not be read from the forge"; return 0; }
+    out="$(printf '%s' "$forge_out" | jq -sr --argjson rounds "$rounds" "$repeat_prog" 2>/dev/null)" || { round_unread "$key" "the inline comments are not readable JSON"; return 0; }
+    out="${out//$'\r'/}"
+    if [ -z "$out" ]; then return 0; fi
+    why="the last two review rounds name the same Fehlerart (${out}); this post is round ${next}"
+  fi
+  forge_get "repos/${repo}/pulls/${pull}" --jq .body \
+    || { round_unread "$key" "the PR body could not be read from the forge"; return 0; }
+  shopt -s nocasematch
+  while IFS= read -r line || [ -n "$line" ]; do
+    # A line inside a code block names no anchor (the form script leaves code blocks out as well).
+    if [[ $line =~ ^[[:space:]]{0,3}(\`\`\`|~~~) ]]; then fence=$((1 - fence)); continue; fi
+    if [ "$fence" = 1 ]; then continue; fi
+    if [[ $line =~ ^[[:space:]]*(closes?|closed|fix(es|ed)?|resolve[sd]?|refs?)[[:space:]:]+(([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#([0-9]+)) ]]; then
+      irepo="${BASH_REMATCH[4]:-$repo}"; inum="${BASH_REMATCH[5]}"
+      if [ "${irepo,,}" = "${repo,,}" ] && [ "$inum" = "$pull" ]; then continue; fi
+      ref="${irepo}#${inum}"; seen=0
+      for r in ${issues[@]+"${issues[@]}"}; do if [ "${r,,}" = "${ref,,}" ]; then seen=1; fi; done
+      if [ "$seen" = 0 ] && [ "${#issues[@]}" -lt 3 ]; then issues+=("$ref"); fi
+    fi
+  done <<<"$forge_out"
+  shopt -u nocasematch
+  # Without an anchor issue the note stands at the PR itself.
+  if [ "${#issues[@]}" = 0 ]; then issues=("${repo}#${pull}"); fi
+  for ref in "${issues[@]}"; do
+    irepo="${ref%#*}"; inum="${ref##*#}"
+    if ! forge_get "repos/${irepo}/issues/${inum}/comments" --paginate; then unread=1; continue; fi
+    out="$(printf '%s' "$forge_out" | jq -sr --argjson pull "$pull" --argjson want "$next" "$note_prog" 2>/dev/null)" \
+      || { unread=1; continue; }
+    out="${out//$'\r'/}"
+    if [[ $out =~ ^[1-9][0-9]*$ ]]; then found=1; break; fi
+  done
+  if [ "$found" = 1 ]; then return 0; fi
+  if [ "$unread" = 1 ]; then
+    round_unread "$key" "the comments of the tracking issue could not be read from the forge"; return 0
+  fi
+  emit_decision deny "Review gate: ${key}: ${why}. The controller's note goes first, as a comment at ${issues[0]} in a line of its own: 'Review-Round-Decision: #${pull} round ${next} recut|continue: <reason>' (recut: the task is cut anew; continue: the review goes on, with the reason). It frees round ${next} only."
   exit 0
 }
 
@@ -1053,16 +1251,16 @@ review_gate() {
     emit_decision deny "Review gate: no '/pr-poll-review' ran in this session (after the last compaction), so a review cannot be posted. Run the skill; its gate step prints 'review-head | <owner>/<repo>#<number> | <head SHA>', which this gate reads."
     exit 0
   fi
-  # Every `gh pr review` of the command is a post of its own (a second one, or one quoted in a heredoc body).
+  # Every `gh pr review` and every `gh api` post of the command is a post of its own.
   # First all posts against the skill's lines, which needs no network: a missing line ends the hook at once.
   # Only then the forge is asked, once per PR - a hanging `gh` must not eat the hook's time before a verdict.
-  if [ "$review_via" = gh ]; then n="${#rv_starts[@]}"; fi
+  if [ "$review_via" != mcp ]; then n=${#post_pull[@]}; fi
   for ((i = 0; i < n; i++)); do
-    if [ "$review_via" = gh ]; then rv_start="${rv_starts[$i]}" rv_len="${rv_lens[$i]}"; fi
+    post_i=$i
     resolve_review_target
     key="$post_key"
     if [ -z "$key" ]; then
-      gate_notes+=("Review gate: the PR of this review post could not be identified (gh unavailable); a '/pr-poll-review' line exists, the head was not compared.")
+      gate_notes+=("Review gate: the PR of this review post could not be identified (a GraphQL post names node ids only, or the PR is not named and gh is unavailable); a '/pr-poll-review' line exists, the head was not compared.")
       continue
     fi
     # Which earlier `GH_REPO=` reaches `gh` (a prefix of another command does not) is not parsed: any one that
@@ -1083,13 +1281,13 @@ review_gate() {
   done
   read_clock; forge_deadline=$((now_s + forge_budget))
   for k in ${keys[@]+"${keys[@]}"}; do check_review_head "$k"; done
+  for k in ${keys[@]+"${keys[@]}"}; do check_round_gate "$k"; done
   if [ "${#gate_notes[@]}" -gt 0 ]; then emit_decision allow "${gate_notes[0]}"; fi
 }
 
 if [ "$review_post" = 1 ]; then
-  review_via=gh
+  review_via=cli
   case "$tool" in mcp__*) review_via=mcp ;; esac
-  if [ "$cli_review" != 1 ] && [ "$review_via" = gh ]; then review_via=api; fi
   review_gate
 fi
 

@@ -18,7 +18,7 @@
     * RETIRED TERMS - literal, CASE-SENSITIVE matches from forbidden-terms.txt,
       which sits beside this script so the list can change without touching the
       check. Case-sensitivity is what separates the retired `Ist-Stand-Audit`
-      from the old audit file name `audit/ist-stand-<stamp>.md`, which existing audits keep.
+      from the file name `docs/audit/ist-stand-<stamp>.md`, which historical audits keep.
     * DEAD RELATIVE PATHS - every relative Markdown link target that resolves to
       nothing. Absolute URLs and pure anchors are out of scope; a fragment on a
       relative target is stripped before resolving.
@@ -47,20 +47,35 @@
     exempt from the two PATH checks alone and stays subject to umlauts and
     retired terms: a skeleton's paths are written for the tree it is copied
     into, so resolving them here would always fail and would say nothing about
-    the file being correct. The dated snapshots docs/audit/ (root audit/ until
-    playbook 26.0.0) and docs/handoffs/ are exempt from the two PATH checks the
-    same way: they cite the tree as it stood when they were taken.
+    the file being correct. The dated snapshots docs/audit/, docs/handoffs/ and
+    the files `snapshot_paths` names
+    (LOCAL OVERRIDES) cite the tree as it stood when they were taken, so the
+    two PATH checks resolve their paths against the tree of the commit that
+    added the file, not against the checkout: a path that exists there as a file
+    or a folder is no finding, however it has moved since, and a path that never
+    existed is one (under CHANGED LINES ONLY like any other). A snapshot that
+    was moved is followed back through its renames to the commit that created
+    its content, and its relative links resolve from the folder it stood in
+    then. Only snapshots are looked up this way; every other file is checked
+    against the checkout. Two git calls answer this for all snapshots at once:
+    one `git log --diff-filter=AR -M` for the creating commits and one
+    `git cat-file --batch-check` for every `<commit>:<path>` lookup (and a
+    `git rev-parse --is-shallow-repository` before them). A snapshot not yet
+    committed is checked against
+    the working tree like any file. Without a git checkout, and in a shallow
+    clone (the boundary commit would stand for every file's adder), the
+    snapshots are exempt from the two PATH checks instead, with one warning,
+    never under -Json/-Sarif. Umlauts and retired terms stay checked in them.
 
-    In a CONSUMER - a tree with the .agents/manifest.json the sync writes, or
-    its .playbook-version stamp until playbook 26.0.0 - the mirrored files are exempt from the two
-    PATH checks as well: AGENTS.md, docs/common/, the overlays under
-    .agents/tech/ (tech/common/ until playbook 26.0.0) but not the consumer's
+    In a CONSUMER - a tree with the .agents/manifest.json the sync writes - the
+    mirrored files are exempt from the two PATH checks as well: AGENTS.md,
+    docs/common/, the overlays under .agents/tech/ but not the consumer's
     wrappers under .agents/tech/local/, scripts/common/, the managed rule files
     under .agents/ and the managed .claude/ files. They describe a general
     consumer tree (`.github/workflows/ci.yml`, `docs/decisions/README.md`), the
     consumer may not change them, and the playbook checks their paths itself
-    against a simulated consumer tree. Without either file - in the playbook -
-    every file is checked as before.
+    against a simulated consumer tree. Without that file - in the playbook -
+    every file is checked.
 
     Both PATH checks skip fenced code blocks, by the fence tracking the
     closing-line check below describes: a fence holds an example, not a
@@ -135,8 +150,8 @@
     carrying it is an instruction.
 
     FILE SELECTION - the Markdown set is `git ls-files -- '*.md'` against the
-    scanned Path, not a filesystem walk: a gitignored scratch file (.agents/rules/agents.md,
-    section "Sub-Agents", names .agent/ as exactly that kind of directory) is
+    scanned Path, not a filesystem walk: a gitignored scratch file (the .agent/ directory of a
+    session is exactly that kind of file) is
     not repository text, and a filesystem walk counts a scratch folder left in
     the tree as false findings (ww3d/playbook#217). Outside a git checkout (LASTEXITCODE non-zero, or git
     itself missing) this falls back to the filesystem walk, with a warning:
@@ -157,15 +172,15 @@
     file, read from the scanned Path and never touched by the sync (only named
     paths under .agents/ are managed; verified by Test-ManagedAgentsPath). It is
     no rule, so it does not stand in .agents/rules/local/, the folder of a
-    consumer's own rules (decision log of ww3d/playbook#356, N19); the old place
-    .agents/rules/local/terminology.yml is read as well until playbook 26.0.0,
-    after the new one and with a hint to move it. Two top-level keys, both a
-    list of plain strings:
+    consumer's own rules (decision log of ww3d/playbook#356, N19). Three
+    top-level keys, each a list of plain strings:
 
       exempt_paths:
         - docs/handoffs/*
       allowed_terms:
         - Grundsaetze
+      snapshot_paths:
+        - docs/measurements/*
 
     `exempt_paths` are repo-relative glob patterns (PowerShell -like wildcards)
     excluded from the UMLAUT check only - a consumer's own, documented override
@@ -173,6 +188,12 @@
     purpose. `allowed_terms` are whole words that stay allowed
     wherever they appear, for a term the umlaut pattern would otherwise flag
     everywhere rather than in a handful of places a glob can name.
+
+    `snapshot_paths` are repo-relative glob patterns (the same -like wildcards) for
+    a consumer's own dated snapshots, files that are never edited and cite the
+    tree as it stood: they count as docs/audit/ does for the two PATH checks (see
+    above) and stay subject to the umlaut and retired-term checks. It exempts
+    from nothing else, and `exempt_paths` keeps its meaning.
 
     This is a hand-written reader for a DELIBERATELY small subset of YAML - one
     key per top-level line ending in `:`, its items as `  - value` lines below
@@ -199,9 +220,8 @@
 
 .PARAMETER OverridePath
     The local override file. Defaults to .agents/config/terminology.yml under
-    Path, and until playbook 26.0.0 the old .agents/rules/local/terminology.yml
-    beside it. A missing file is not an error - it means no repo-specific
-    override exists yet.
+    Path. A missing file is not an error - it means no repo-specific override
+    exists yet.
 
 .PARAMETER BodyPath
     A PR body to check against the closing-line rule, as a text file. Optional
@@ -281,16 +301,7 @@ if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
     throw "Repository root not found at '$Path'."
 }
 $root = (Resolve-Path -LiteralPath $Path).ProviderPath
-# The settings file and, until playbook 26.0.0, its old place among a consumer's own rules (ww3d/playbook#356, N19).
-$overrideFile = if ($OverridePath) { @($OverridePath) } else {
-    @((Join-Path $root '.agents/config/terminology.yml'), (Join-Path $root '.agents/rules/local/terminology.yml'))
-}
-$oldOverride = -not $OverridePath -and (Test-Path -LiteralPath $overrideFile[1] -PathType Leaf)
-if ($oldOverride -and -not $Json -and -not $Sarif) {
-    # Never under -Json/-Sarif, for the reason given at the fallback warning below.
-    Write-Warning (".agents/rules/local/terminology.yml is read until playbook 26.0.0 - move it to " +
-        '.agents/config/terminology.yml; .agents/rules/local/ holds rule files (*.md) only.')
-}
+$overrideFile = if ($OverridePath) { $OverridePath } else { Join-Path $root '.agents/config/terminology.yml' }
 
 # Hand-written reader for the documented subset only - see the DESCRIPTION
 # block above and scripts/common/README.md for the grammar. Returns a fixed
@@ -298,12 +309,13 @@ if ($oldOverride -and -not $Json -and -not $Sarif) {
 function Read-TerminologyOverride {
     param([string] $OverrideFile)
 
-    $result = [pscustomobject]@{ ExemptPaths = @(); AllowedTerms = @() }
+    $result = [pscustomobject]@{ ExemptPaths = @(); AllowedTerms = @(); SnapshotPaths = @() }
     if (-not (Test-Path -LiteralPath $OverrideFile -PathType Leaf)) { return $result }
 
     $key = $null
     $lists = @{ exempt_paths = [System.Collections.Generic.List[string]]::new()
-        allowed_terms        = [System.Collections.Generic.List[string]]::new() }
+        allowed_terms        = [System.Collections.Generic.List[string]]::new()
+        snapshot_paths       = [System.Collections.Generic.List[string]]::new() }
 
     foreach ($line in Get-Content -LiteralPath $OverrideFile) {
         if ($line -match '^\s*#' -or $line -match '^\s*$') { continue }
@@ -319,15 +331,11 @@ function Read-TerminologyOverride {
 
     $result.ExemptPaths = @($lists['exempt_paths'])
     $result.AllowedTerms = @($lists['allowed_terms'])
+    $result.SnapshotPaths = @($lists['snapshot_paths'])
     return $result
 }
 
-$override = [pscustomobject]@{ ExemptPaths = @(); AllowedTerms = @() }
-foreach ($file in $overrideFile) {
-    $part = Read-TerminologyOverride -OverrideFile $file
-    $override.ExemptPaths += $part.ExemptPaths
-    $override.AllowedTerms += $part.AllowedTerms
-}
+$override = Read-TerminologyOverride -OverrideFile $overrideFile
 
 # Code points, never bytes. Listed explicitly rather than as a Unicode category:
 # the rule is about German umlauts and the sharp s, not about non-ASCII - the em
@@ -414,8 +422,7 @@ $carrierExtension = @('.md', '.ps1', '.psd1', '.psm1', '.sh', '.yml', '.yaml', '
 # `@.agents/tech/dotnet.md` (an import directive, not a path), and the wrappers
 # under `.agents/tech/local/` ($carrierExemptPrefix below). Anchored at a directory this repository owns,
 # a quoted path can only mean this tree, and a dead one is always a defect.
-# docs/ holds docs/audit/; root audit/ stays until playbook 26.0.0, the first MAJOR after the move.
-$carrierRoot = @('docs/', 'audit/', 'scripts/', 'src/', 'tests/', 'templates/',
+$carrierRoot = @('docs/', 'scripts/', 'src/', 'tests/', 'templates/',
     'consumers/', '.claude/', '.agents/', '.github/')
 
 # Exempt by base name, never by directory: `docs/backlog.md` in a consumer is
@@ -427,10 +434,10 @@ $carrierExempt = @('backlog.md', 'terminology.yml')
 
 # Exempt by full path: the wave writes .agents/manifest.json into every consumer, and the playbook carries
 # /VERSION instead (the consumer test below) - a base name would also pass any other manifest.json.
-$carrierExemptPath = @('.agents/manifest.json')
+# The repo-measured .agents/config/test-limits.json is absent in a consumer until its first measurement.
+$carrierExemptPath = @('.agents/manifest.json', '.agents/config/test-limits.json')
 
-# Exempt by folder: .agents/tech/local/ holds the consumer's own wrappers - the place root tech/ had
-# before the move, which $carrierRoot left out for the same reason. A convention text names
+# Exempt by folder: .agents/tech/local/ holds the consumer's own wrappers. A convention text names
 # `.agents/tech/local/powershell.md` for the consumer's tree, not for this one.
 $carrierExemptPrefix = @('.agents/tech/local/')
 
@@ -441,16 +448,17 @@ $exemptPrefix = @('docs/decisions/', 'docs/tasks/')
 # never from umlauts or retired terms: a skeleton's paths are written for the
 # tree it is copied into, not for the one it sits in. Resolving `./common/ci.md`
 # here would always fail and would say nothing about the file being correct.
-# The dated snapshots join it (.agents/rules/docs.md, "Correcting a Value"): an audit or a handoff
-# cites the tree as it stood when it was taken, and a path moved since is no defect of it.
-# Root audit/ until playbook 26.0.0, the first MAJOR after the move to docs/audit/.
-$exemptFromPathCheck = @('templates/', 'docs/audit/', 'audit/', 'docs/handoffs/')
+$exemptFromPathCheck = @('templates/')
+
+# The dated snapshots (.agents/rules/docs.md, "Correcting a Value"): an audit or a handoff cites the tree as it
+# stood when it was taken, and a path moved since is no defect of it. Their paths resolve against the tree of
+# the commit that added the file (Resolve-SnapshotCommit below); the consumer's own snapshot_paths join the
+# folders.
+$snapshotPrefix = @('docs/audit/', 'docs/handoffs/')
 
 # A consumer carries .agents/manifest.json, which the sync writes beside the mirror set; the
 # playbook carries /VERSION instead - .claude/hooks/read-confirm.sh tells the two apart the same way.
-# The stamp .playbook-version still counts until playbook 26.0.0, the first MAJOR after the move.
-$isConsumer = (Test-Path -LiteralPath (Join-Path $root '.agents/manifest.json') -PathType Leaf) -or
-(Test-Path -LiteralPath (Join-Path $root '.playbook-version') -PathType Leaf)
+$isConsumer = Test-Path -LiteralPath (Join-Path $root '.agents/manifest.json') -PathType Leaf
 
 # The mirror set as the sync manages it (Test-MirrorPath and the two Test-Managed*Path predicates of
 # the playbook's tooling, which this self-contained script cannot import; the playbook's tests hold
@@ -465,13 +473,13 @@ $isMirrored = {
         # The consumer's own wrappers (Test-ManagedAgentsPath leaves .agents/tech/*/* out).
         '.agents/tech/*/*' { return $false }
         '.agents/tech/*' { return $true }
-        # until playbook 26.0.0, the first MAJOR after the move to .agents/tech/
-        'tech/common/*' { return $true }
         'scripts/common/*' { return $true }
         '.agents/rules/*/*' { return $false }
         '.agents/rules/*' { return $true }
         '.agents/core-rules.json' { return $true }
         '.agents/session-kinds.json' { return $true }
+        '.agents/state-labels.json' { return $true }
+        '.agents/config/ticks.json' { return $true }
         '.claude/hooks/tests/*' { return $true }
         '.claude/commands/read-check.md' { return $true }
         '.claude/skills/playbook-onboard/*' { return $false }
@@ -511,9 +519,6 @@ $templateDerivedPath = [ordered]@{
     'docs/powershell.md'               = 'templates/docs/powershell.md'
     '.agents/tech/local/dotnet.md'     = 'templates/tech/dotnet.md'
     '.agents/tech/local/powershell.md' = 'templates/tech/powershell.md'
-    # The unmoved wrapper places, read until playbook 26.0.0, the first MAJOR after the move.
-    'tech/dotnet.md'                   = 'templates/tech/dotnet.md'
-    'tech/powershell.md'               = 'templates/tech/powershell.md'
 }
 # Two banner forms, not one: templates/docs/decisions-README.md carries
 # "Skeleton - derive at onboarding" (a full file derived once and never
@@ -522,10 +527,8 @@ $templateDerivedPath = [ordered]@{
 # with "Wrapper - optional" instead - a different sentence for a different
 # decision (whether to create the wrapper at all), but the same defect once a
 # consumer HAS derived the file and left the explanation standing. Measured:
-# the narrower pattern reached only 1 of 8 mapped paths. The old German banner "Skelett - beim
-# Onboarding ableiten" stands in files derived before; it is read until playbook 26.0.0 (ww3d/playbook#356).
-$templateBannerPattern = '(Skeleton|Skelett|Wrapper)\s*[-\u2014]\s*' +
-    '(derive at onboarding|beim Onboarding ableiten|optional)'
+# the narrower pattern reached only 1 of 8 mapped paths.
+$templateBannerPattern = '(Skeleton|Wrapper)\s*[-\u2014]\s*(derive at onboarding|optional)'
 $templatePlaceholderPattern = '<[\p{Lu}][^<>\r\n]{0,60}>'
 
 $relativeOf = {
@@ -537,7 +540,7 @@ $relativeOf = {
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
 
 # git ls-files, not a filesystem walk: a gitignored scratch directory (.agent/,
-# .agents/rules/agents.md section "Sub-Agents") is not repository text, and a filesystem
+# the session scratch directory) is not repository text, and a filesystem
 # walk counts a leftover scratch folder as false findings (ww3d/playbook#217).
 # Same pattern as
 # get-audit-worklist.ps1's classification, for the same reason; outside a git
@@ -602,50 +605,8 @@ $global:LASTEXITCODE = 0
 # numbers per file and the paths the diff deletes or renames away.
 $scope = $null
 if (-not $AllLines) {
-    $mergeBase = $null
-    if ($usedGit) {
-        try {
-            $mergeBase = & $withUtf8Output { & git -C $root merge-base $BaseRef HEAD 2>$null }
-            if ($LASTEXITCODE -ne 0) { $mergeBase = $null }
-        } catch { $mergeBase = $null }
-        $global:LASTEXITCODE = 0
-    }
-    if ($mergeBase) {
-        $mergeBase = "$mergeBase".Trim()
-        $scope = [pscustomobject]@{
-            Lines   = @{}
-            Removed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        }
-        $gitDiff = @('-c', 'core.quotepath=off', '-C', $root, 'diff', '-M', '--relative', '--no-color', '--no-ext-diff')
-        $diff = & $withUtf8Output { & git @gitDiff -U0 $mergeBase -- '*.md' 2>$null }
-        $inHeader = $false
-        $current = $null
-        foreach ($row in $diff) {
-            if ($row.StartsWith('diff --git ', [StringComparison]::Ordinal)) { $inHeader = $true; $current = $null }
-            elseif ($inHeader -and $row -match '^\+\+\+ b/(.+?)\t?$') {
-                $current = $Matches[1]
-                $scope.Lines[$current] = [System.Collections.Generic.HashSet[int]]::new()
-            } elseif ($row.StartsWith('@@', [StringComparison]::Ordinal)) {
-                $inHeader = $false
-                if ($current -and $row -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
-                    $count = if ($Matches[2]) { [int]$Matches[2] } else { 1 }
-                    for ($n = [int]$Matches[1]; $n -lt [int]$Matches[1] + $count; $n++) {
-                        [void]$scope.Lines[$current].Add($n)
-                    }
-                }
-            }
-        }
-        $status = & $withUtf8Output { & git @gitDiff --name-status $mergeBase 2>$null }
-        foreach ($row in $status) {
-            $part = $row -split "`t"
-            if ($part.Count -lt 2 -or $part[0] -notmatch '^[DR]') { continue }
-            # Its folders count too: a link to a folder the diff empties points at a path the diff removes.
-            for ($gone = $part[1]; $gone; $gone = $gone.Substring(0, [Math]::Max(0, $gone.LastIndexOf('/')))) {
-                [void]$scope.Removed.Add($gone)
-            }
-        }
-        $global:LASTEXITCODE = 0
-    } elseif (-not $Json -and -not $Sarif) {
+    if ($usedGit) { $scope = & (Join-Path $PSScriptRoot 'get-changed-lines.ps1') -Root $root -BaseRef $BaseRef -Filter '*.md' }
+    if (-not $scope -and -not $Json -and -not $Sarif) {
         Write-Warning ("No merge base of '$BaseRef' and HEAD under '$root' (not a git checkout, or the ref is " +
             'missing) - checking every line, not only the changed ones.')
     }
@@ -665,6 +626,99 @@ $isRemoved = {
     $scope.Removed.Contains($relativePath.Replace('\', '/').TrimEnd('/'))
 }
 
+# DATED SNAPSHOTS (DESCRIPTION): a snapshot's paths resolve against the tree of the commit that added the file.
+# One `git log` names the adding commit of every snapshot, one `git cat-file --batch-check` answers every
+# `<commit>:<path>` lookup; neither runs per file. $snapshotAdded stays empty - the plain exemption - without
+# a git checkout and in a shallow clone, where the boundary commit would stand for every file's adder.
+$isSnapshot = {
+    param([string] $Relative)
+    [bool]($snapshotPrefix | Where-Object { $Relative.StartsWith($_, [StringComparison]::Ordinal) }) -or
+    [bool]($override.SnapshotPaths | Where-Object { $Relative -like $_ })
+}
+$snapshotFiles = @($files | ForEach-Object { & $relativeOf $_.FullName } | Where-Object { & $isSnapshot $_ })
+# Per snapshot: the commit that created its content and the path it had there (a later move keeps both).
+$snapshotAdded = @{}
+$snapshotAtCommit = $false
+if ($snapshotFiles.Count -and $usedGit) {
+    $shallow = $null
+    $adders = $null
+    try {
+        $shallow = & $withUtf8Output { & git -C $root rev-parse --is-shallow-repository 2>$null }
+        if ($LASTEXITCODE -eq 0 -and "$shallow".Trim() -eq 'false') {
+            $adders = & $withUtf8Output {
+                & git -c core.quotepath=off -C $root log --diff-filter=AR -M --name-status --relative --format=%x01%H -- '*.md' 2>$null
+            }
+            if ($LASTEXITCODE -ne 0) { $adders = $null }
+        }
+    } catch { $adders = $null }
+    $global:LASTEXITCODE = 0
+    if ($null -ne $adders) {
+        $snapshotAtCommit = $true
+        $commit = $null
+        # Only snapshots are followed. Newest first, so a rename row hands its snapshot on to the old name, and the
+        # addition found there is the creation of the content, wherever the file stands now.
+        $follow = @{}
+        foreach ($name in $snapshotFiles) { $follow[$name] = $name }
+        foreach ($row in $adders) {
+            if ($row.StartsWith([char]1)) { $commit = $row.Substring(1); continue }
+            $part = $row -split "`t"
+            if ($part.Count -lt 2 -or -not $commit) { continue }
+            if ($part[0] -eq 'A') {
+                $snapshot = $follow[$part[1]]
+                # A file deleted and added again counts from its latest addition.
+                if ($snapshot -and -not $snapshotAdded.ContainsKey($snapshot)) {
+                    $snapshotAdded[$snapshot] = [pscustomobject]@{ Commit = $commit; Path = $part[1] }
+                }
+            } elseif ($part[0].StartsWith('R') -and $part.Count -ge 3 -and $follow.ContainsKey($part[2]) -and -not $follow.ContainsKey($part[1])) {
+                $follow[$part[1]] = $follow[$part[2]]
+            }
+        }
+    } elseif (-not $Json -and -not $Sarif) {
+        Write-Warning ('Dated snapshots are exempt from the two path checks here: the clone is shallow, so the ' +
+            'commit that added each of them is unknown.')
+    }
+}
+
+# One long-lived `git cat-file --batch-check`, started at the first lookup and closed after the loop.
+$atCommit = [pscustomobject]@{ Process = $null; Cache = @{} }
+$existsAtCommit = {
+    param([string] $Commit, [string] $FullPath)
+    $path = [System.IO.Path]::GetRelativePath($root, [System.IO.Path]::GetFullPath($FullPath)).Replace('\', '/').TrimEnd('/')
+    if ($path -eq '..' -or $path.StartsWith('../', [StringComparison]::Ordinal)) { return $false }
+    if (-not $path -or $path -eq '.') { return $true }
+    $key = "$Commit`:$path"
+    if ($atCommit.Cache.ContainsKey($key)) { return $atCommit.Cache[$key] }
+    if (-not $atCommit.Process) {
+        $start = [System.Diagnostics.ProcessStartInfo]::new('git')
+        foreach ($argument in '-c', 'core.quotepath=off', '-C', $root, 'cat-file', '--batch-check') { $start.ArgumentList.Add($argument) }
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $start.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $atCommit.Process = [System.Diagnostics.Process]::Start($start)
+    }
+    $atCommit.Process.StandardInput.Write("$Commit`:./$path`n")
+    $atCommit.Process.StandardInput.Flush()
+    $answer = $atCommit.Process.StandardOutput.ReadLine()
+    # A dead process gives no answer: the path counts as present, so a broken lookup never invents a finding.
+    $found = $null -eq $answer -or -not $answer.EndsWith(' missing', [StringComparison]::Ordinal)
+    $atCommit.Cache[$key] = $found
+    return $found
+}
+
+# True when the path resolves: for a committed snapshot against the tree that added it, otherwise on disk.
+# $LinkTarget is the native relative target of a link, which a snapshot resolves from the folder it stood in then.
+$pathExists = {
+    param([string] $Relative, [string] $Resolved, [string] $LinkTarget)
+    $added = $snapshotAdded[$Relative]
+    if (-not $added) { return (Test-Path -LiteralPath $Resolved) }
+    if ($LinkTarget) {
+        $folder = Split-Path -Parent (Join-Path $root ($added.Path -replace '/', [System.IO.Path]::DirectorySeparatorChar))
+        $Resolved = Join-Path $folder $LinkTarget
+    }
+    & $existsAtCommit $added.Commit $Resolved
+}
+
 $findings = [System.Collections.Generic.List[pscustomobject]]::new()
 
 foreach ($file in $files) {
@@ -673,7 +727,7 @@ foreach ($file in $files) {
     $umlautExempt = [bool]($override.ExemptPaths | Where-Object { $relative -like $_ })
     $pathExempt = [bool]($exemptFromPathCheck | Where-Object {
                 $relative.StartsWith($_, [StringComparison]::Ordinal)
-            }) -or ($isConsumer -and (& $isMirrored $relative))
+            }) -or ($isConsumer -and (& $isMirrored $relative)) -or (-not $snapshotAtCommit -and (& $isSnapshot $relative))
     $fence = @{ Char = $null; Length = 0 }
 
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -742,7 +796,7 @@ foreach ($file in $files) {
 
                 $nativePath = $targetPath -replace '/', [System.IO.Path]::DirectorySeparatorChar
                 $resolved = Join-Path (Split-Path -Path $file.FullName -Parent) $nativePath
-                if (-not (Test-Path -LiteralPath $resolved) -and ($lineChanged -or (& $isRemoved $resolved))) {
+                if (-not (& $pathExists $relative $resolved $nativePath) -and ($lineChanged -or (& $isRemoved $resolved))) {
                     $findings.Add([pscustomobject]@{
                             Path    = $relative
                             Line    = $number
@@ -779,7 +833,7 @@ foreach ($file in $files) {
             # these rule texts are written in, and it is why the link check next
             # door cannot stand in for this one.
             $resolved = Join-Path $root ($candidate -replace '/', [System.IO.Path]::DirectorySeparatorChar)
-            if (-not (Test-Path -LiteralPath $resolved) -and ($lineChanged -or (& $isRemoved $resolved))) {
+            if (-not (& $pathExists $relative $resolved) -and ($lineChanged -or (& $isRemoved $resolved))) {
                 $findings.Add([pscustomobject]@{
                         Path    = $relative
                         Line    = $number
@@ -791,6 +845,12 @@ foreach ($file in $files) {
             }
         }
     }
+}
+
+if ($atCommit.Process) {
+    $atCommit.Process.StandardInput.Close()
+    if (-not $atCommit.Process.WaitForExit(5000)) { $atCommit.Process.Kill() }
+    $atCommit.Process.Dispose()
 }
 
 # TEMPLATE BANNER / PLACEHOLDER - path equality to the fixed mapping above, not

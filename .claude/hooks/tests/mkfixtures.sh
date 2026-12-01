@@ -30,6 +30,11 @@ set -euo pipefail
 
 dir="${1:?usage: mkfixtures.sh <dir>}"
 mkdir -p "$dir"
+# The lines are built without jq (json.sh): under Git Bash a process start per line made this script the
+# longest step of the suite.
+# shellcheck source=SCRIPTDIR/json.sh
+. "$(dirname "${BASH_SOURCE[0]}")/json.sh"
+asst() { printf '{"type":"assistant","message":{"role":"assistant","content":[%s]}}\n' "$1"; } # content block
 
 # The read-receipt block read-confirm.sh injects, below its instruction line.
 BLOCK='── Read receipt ──────────────────────────────
@@ -43,53 +48,40 @@ Memory: — (not available in this environment)
 RECEIPT="Session receipt: give the block below once per session start or compaction, never unprompted per turn.
 $BLOCK"
 
-# The earlier one-line form, read until playbook 26.0.0 (ww3d/playbook#366).
-ONE_LINE_RECEIPT='Playbook 5.0.0 | Core AGENTS.md 1a2b3c4 · CLAUDE.md 5d6e7f8 · Audit — (none)
-Rules 1: carrier
-Skills 1 · Stop hook require-receipt.sh registered (Project)
-Memory: — (not available in this environment)'
-
-# The receipt in its old German words, read until playbook 26.0.0 (ww3d/playbook#356).
-OLD_RECEIPT='Session-Quittung, einmal je Sessionstart bzw. Kompaktierung ausgeben, ungefragt nie je Zug wiederholen:
-Playbook 5.0.0 | Kern AGENTS.md 1a2b3c4 · CLAUDE.md 5d6e7f8 · Audit — (keiner)
-Regeln 1: carrier
-Skills 1 · Stop-Hook require-receipt.sh registriert (Projekt)
-Gedaechtnis: — (nicht verfuegbar in dieser Umgebung)'
-
 # carrier.md: chosen because "gh issue create" maps to exactly that one trigger
 # (pr/review both drag in "evidence" too, which would need a second receipt).
-RULE_LINE='rule | .agents/rules/carrier.md | abc1234 | read'
-# The same receipt in the line form of the read-receipt block (AGENTS.md, "Session Start").
-NEW_RULE_LINE='+ carrier.md   5.0.0    abc1234   read (rule)'
+RULE_LINE='+ carrier.md   5.0.0    abc1234   read (rule)'
 
 # A SessionStart injection. Its stdout carries the receipt text, exactly as the
 # real hook produces it — that is what makes it a trap for a classifier that
 # looks for the receipt line before it looks at the entry type.
 # Optional $1: the source (startup, resume, fork, ...); default startup.
 sessionstart() {
-  jq -cn --arg r "$RECEIPT" --arg s "${1:-startup}" '{
-    parentUuid: null, isSidechain: false, type: "attachment",
-    attachment: { type: "hook_success", hookName: ("SessionStart:" + $s),
-                  hookEvent: "SessionStart", content: "",
-                  stdout: ({hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $r}} | tojson) }
-  }'
+  local r n
+  js "$RECEIPT"; r="$REPLY"; js "SessionStart:${1:-startup}"; n="$REPLY"
+  js "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":$r}}"
+  printf '{"parentUuid":null,"isSidechain":false,"type":"attachment","attachment":{"type":"hook_success",%s}}\n' \
+    "\"hookName\":$n,\"hookEvent\":\"SessionStart\",\"content\":\"\",\"stdout\":$REPLY"
 }
-assistant_text() { jq -cn --arg t "$1" '{type: "assistant", message: {role: "assistant", content: [{type: "text", text: $t}]}}'; }
-assistant_thinking() { jq -cn --arg t "$1" '{type: "assistant", message: {role: "assistant", content: [{type: "thinking", thinking: $t}]}}'; }
-assistant_tool() { jq -cn '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", name: "Bash", input: {command: "ls"}}]}}'; }
-assistant_tool_cmd() { jq -cn --arg c "$1" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", name: "Bash", input: {command: $c}}]}}'; }
-user_result() { jq -cn --arg t "$1" '{type: "user", message: {role: "user", content: [{type: "tool_result", content: $t}]}}'; }
+assistant_text() { js "$1"; asst "{\"type\":\"text\",\"text\":$REPLY}"; }
+assistant_thinking() { js "$1"; asst "{\"type\":\"thinking\",\"thinking\":$REPLY}"; }
+assistant_tool() { assistant_tool_cmd ls; }
+assistant_tool_cmd() { js "$1"; asst "{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":$REPLY}}"; }
+user_result() { js "$1"; printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":%s}]}}\n' "$REPLY"; }
 # A tool call and its result, paired by id the way a real transcript pairs them
 # (tool_use.id <-> tool_result.tool_use_id, is_error on the result).
 tool_call() { # id, tool name, command
-  jq -cn --arg i "$1" --arg n "$2" --arg c "$3" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: $i, name: $n, input: {command: $c}}]}}'
+  local i n; js "$1"; i="$REPLY"; js "$2"; n="$REPLY"; js "$3"
+  asst "{\"type\":\"tool_use\",\"id\":$i,\"name\":$n,\"input\":{\"command\":$REPLY}}"
 }
 tool_output() { # id, output, is_error
-  jq -cn --arg i "$1" --arg t "$2" --argjson e "$3" '{type: "user", message: {role: "user", content: [{tool_use_id: $i, type: "tool_result", content: $t, is_error: $e}]}}'
+  local i; js "$1"; i="$REPLY"; js "$2"
+  printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":%s,"type":"tool_result","content":%s,"is_error":%s}]}}\n' \
+    "$i" "$REPLY" "$3"
 }
 # A typed message of the user, as measured in a Claude Code 2.1.294 transcript; only the review fixtures that
 # name a compaction as text use it.
-user_text() { jq -cn --arg t "$1" '{type: "user", message: {role: "user", content: $t}, origin: {kind: "human"}}'; }
+user_text() { js "$1"; printf '{"type":"user","message":{"role":"user","content":%s},"origin":{"kind":"human"}}\n' "$REPLY"; }
 # --- the fixtures -----------------------------------------------------------
 # no receipt: a session start and ordinary work, no receipt anywhere
 { sessionstart; assistant_text "Ich lese zuerst die Grundlagen."; assistant_tool
@@ -99,12 +91,10 @@ user_text() { jq -cn --arg t "$1" '{type: "user", message: {role: "user", conten
 { sessionstart; assistant_text "Bevor ich weiterarbeite, die Quittung.
 
 $RECEIPT"; } > "$dir/with-receipt.jsonl"
-{ sessionstart; assistant_text "$OLD_RECEIPT"; } > "$dir/with-old-receipt.jsonl"
 # the block as the session gives it, inside a diff fence
 { sessionstart; assistant_text "\`\`\`diff
 $BLOCK
 \`\`\`"; } > "$dir/with-block-in-fence.jsonl"
-{ sessionstart; assistant_text "$ONE_LINE_RECEIPT"; } > "$dir/with-one-line-receipt.jsonl"
 # C1 variants: a rule line with its full path; a root file that is no rule; tabs and a short
 # checksum; the audit note as a path; an audit line without a note; CRLF line ends; the block
 # printed by a command.
@@ -118,10 +108,17 @@ c1_audit='+ Audit        —        9a8b7c6   read (state-2026-02-02T0000Z.md)'
 { sessionstart; assistant_text "$(c1_block '+ .agents/rules/carrier.md   5.0.0   abc1234   read (rule)' "$c1_audit")"; } > "$dir/c1-fullpath.jsonl"
 { sessionstart; assistant_text "$(c1_block '+ backlog.md   5.0.0   abc1234   read' "$c1_audit")"; } > "$dir/c1-other.jsonl"
 { sessionstart; assistant_text "$(c1_block $'+\tcarrier.md\t5.0.0\tabc123\tread (rule)' "$c1_audit")"; } > "$dir/c1-loose.jsonl"
-{ sessionstart; assistant_text "$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' '+ Audit   —   9a8b7c6   read (audit/state-2026-02-02T0000Z.md)')"; } > "$dir/c1-auditpath.jsonl"
 { sessionstart; assistant_text "$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' '+ Audit   —   9a8b7c6   read')"; } > "$dir/c1-auditbare.jsonl"
-# The audit at its new place docs/audit/; audit/ is read until playbook 26.0.0, the first MAJOR after the move.
+# A first line that goes on after "| Core", and German head or memory words, are no receipt.
+c1_head="$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' "$c1_audit")"
+{ sessionstart; assistant_text "${c1_head/| Core/| Core AGENTS.md 1a2b3c4}"; } > "$dir/c1-longhead.jsonl"
+{ sessionstart; assistant_text "${c1_head/| Core/| Kern}"; } > "$dir/c1-kern.jsonl"
+{ sessionstart; assistant_text "${c1_head/Memory:/Gedaechtnis:}"; } > "$dir/c1-gedaechtnis.jsonl"
 { sessionstart; assistant_text "$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' '+ Audit   —   9a8b7c6   read (docs/audit/state-2026-02-02T0000Z.md)')"; } > "$dir/c1-auditdocs.jsonl"
+# ww3d/playbook#533: the audit note with text around the file name; a bracket without a file name.
+{ sessionstart; assistant_text "$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' '+ Audit   —   9a8b7c6   read (state-2026-02-02T0000Z.md, audit head, see session.md)')"; } > "$dir/c1-auditextra.jsonl"
+{ sessionstart; assistant_text "$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' '+ Audit   —   9a8b7c6   read (the audit head, docs/audit/state-2026-02-02T0000Z.md through its short form)')"; } > "$dir/c1-auditpathextra.jsonl"
+{ sessionstart; assistant_text "$(c1_block '+ carrier.md   5.0.0   abc1234   read (rule)' '+ Audit   —   9a8b7c6   read (audit head)')"; } > "$dir/c1-auditnoname.jsonl"
 c1_variant() { # name, rule line, audit line
   { sessionstart; assistant_text "$(c1_block "$2" "${3:-$c1_audit}")"; } > "$dir/c1-$1.jsonl"
 }
@@ -186,7 +183,7 @@ $BLOCK
 { sessionstart
   assistant_text 'Der Marker lautet:
 ```
-Playbook 5.0.0 | Core AGENTS.md 1a2b3c4
+Playbook 5.0.0 | Core
 ```
 Das war alles.'; } > "$dir/quote-only.jsonl"
 
@@ -194,8 +191,8 @@ Das war alles.'; } > "$dir/quote-only.jsonl"
 { sessionstart; assistant_thinking "$RECEIPT"; } > "$dir/thinking-only.jsonl"
 
 # schema drift: valid JSON, none of the fields the gate reads
-{ jq -cn '{kind: "turn", who: "assistant", blocks: [{kind: "prose", body: "hallo"}]}'
-  jq -cn '{kind: "turn", who: "user", blocks: [{kind: "prose", body: "welt"}]}'; } > "$dir/drift.jsonl"
+printf '%s\n' '{"kind":"turn","who":"assistant","blocks":[{"kind":"prose","body":"hallo"}]}' \
+  '{"kind":"turn","who":"user","blocks":[{"kind":"prose","body":"welt"}]}' > "$dir/drift.jsonl"
 
 : > "$dir/empty.jsonl"
 
@@ -229,7 +226,7 @@ EOF"
   tool_output t1 "$RECEIPT" true; } > "$dir/echo-refused.jsonl"
 { cat "$dir/echo-receipt.jsonl"; sessionstart resume; } > "$dir/echo-then-resumed.jsonl"
 
-# require-rule-read.sh fixtures: the "rule | <path> | <sha> | read" receipt line,
+# require-rule-read.sh fixtures: the "+ <file> <version> <sha> read" receipt line,
 # once as its own assistant text block (the documented case) and once only
 # inside a tool_use command (a receipt echoed via Bash rather than emitted as a
 # turn-closing text block).
@@ -239,41 +236,37 @@ $RULE_LINE"; } > "$dir/rule-receipt-text.jsonl"
 
 { sessionstart; tool_call t1 Bash "echo '$RULE_LINE'"; tool_output t1 "$RULE_LINE" false; } > "$dir/rule-receipt-toolcmd.jsonl"
 
-# The line form of the read-receipt block: as text in a diff fence, echoed by a command that ran,
-# and three shapes that must not count - the line inside a sentence, a command never run, a
-# gh body whose result is a URL.
+# The line as text in a diff fence, and a shape that must not count: the line inside a sentence.
 { sessionstart; assistant_text "Gelesen.
 
 \`\`\`diff
-$NEW_RULE_LINE
-\`\`\`"; } > "$dir/rule-new-receipt-text.jsonl"
-{ sessionstart; tool_call t1 Bash "echo '$NEW_RULE_LINE'"; tool_output t1 "$NEW_RULE_LINE" false; } > "$dir/rule-new-receipt-toolcmd.jsonl"
-{ sessionstart; assistant_text "Die Zeile lautet $NEW_RULE_LINE, sobald gelesen."; } > "$dir/rule-new-receipt-midline.jsonl"
-{ sessionstart; tool_call t1 Bash "echo '$NEW_RULE_LINE'"; } > "$dir/rule-new-receipt-unrun.jsonl"
-{ sessionstart; tool_call t1 Bash "gh pr comment 1 --body '$NEW_RULE_LINE'"
-  tool_output t1 "https://github.com/o/r/pull/1#issuecomment-1" false; } > "$dir/rule-new-receipt-data.jsonl"
-{ sessionstart; assistant_text "+ code.md      5.0.0    abc1234   read (rule)"; } > "$dir/rule-new-receipt-other.jsonl"
+$RULE_LINE
+\`\`\`"; } > "$dir/rule-line-text.jsonl"
+{ sessionstart; assistant_text "Die Zeile lautet $RULE_LINE, sobald gelesen."; } > "$dir/rule-line-midline.jsonl"
+{ sessionstart; assistant_text "+ code.md      5.0.0    abc1234   read (rule)"; } > "$dir/rule-line-other.jsonl"
 # a plain "read" line echoed, its result ending in CRLF (a Windows console)
 { sessionstart; tool_call t1 PowerShell "Write-Output '+ carrier.md   5.0.0    abc1234   read'"
-  tool_output t1 $'+ carrier.md   5.0.0    abc1234   read\r\n' false; } > "$dir/rule-new-receipt-crlf.jsonl"
+  tool_output t1 $'+ carrier.md   5.0.0    abc1234   read\r\n' false; } > "$dir/rule-line-crlf.jsonl"
 # Shapes of the rule line that must not count: a field that is no checksum, a word that only
 # starts with "read", no "read" at all, and an echo whose result shows the line mid-line.
-{ sessionstart; assistant_text "+ carrier.md   5.0.0    notasha   read"; } > "$dir/rule-new-receipt-not-hex.jsonl"
-{ sessionstart; assistant_text "+ carrier.md   5.0.0    abc1234   reading"; } > "$dir/rule-new-receipt-reading.jsonl"
-{ sessionstart; assistant_text "+ carrier.md   5.0.0    abc1234"; } > "$dir/rule-new-receipt-no-read.jsonl"
-{ sessionstart; assistant_text "+ carrier.md   5.0.0    abc123   read"; } > "$dir/rule-new-receipt-short-sha.jsonl"
+{ sessionstart; assistant_text "+ carrier.md   5.0.0    notasha   read"; } > "$dir/rule-line-not-hex.jsonl"
+{ sessionstart; assistant_text "+ carrier.md   5.0.0    abc1234   reading"; } > "$dir/rule-line-reading.jsonl"
+{ sessionstart; assistant_text "+ carrier.md   5.0.0    abc1234"; } > "$dir/rule-line-no-read.jsonl"
+{ sessionstart; assistant_text "+ carrier.md   5.0.0    abc123   read"; } > "$dir/rule-line-short-sha.jsonl"
 { sessionstart; tool_call t1 Bash "echo 'x + carrier.md   5.0.0    abc1234   read'"
-  tool_output t1 "x + carrier.md   5.0.0    abc1234   read" false; } > "$dir/rule-new-receipt-echo-midline.jsonl"
-# A local rule in the new form: named local/<name>.md; its bare name does not count.
-{ sessionstart; assistant_text "+ local/naming.md (repo)   abc1234   read (rule)"; } > "$dir/rule-new-receipt-local.jsonl"
-{ sessionstart; assistant_text "+ naming.md    (repo)   abc1234   read (rule)"; } > "$dir/rule-new-receipt-local-bare.jsonl"
+  tool_output t1 "x + carrier.md   5.0.0    abc1234   read" false; } > "$dir/rule-line-echo-midline.jsonl"
+# A local rule: named local/<name>.md; its bare name does not count.
+{ sessionstart; assistant_text "+ local/naming.md (repo)   abc1234   read (rule)"; } > "$dir/rule-line-local.jsonl"
+{ sessionstart; assistant_text "+ naming.md    (repo)   abc1234   read (rule)"; } > "$dir/rule-line-local-bare.jsonl"
 # the template line not filled in: the SHA field must be a checksum
-{ sessionstart; assistant_text "+ carrier.md   5.0.0    <sha>   read (rule)"; } > "$dir/rule-new-receipt-no-sha.jsonl"
+{ sessionstart; assistant_text "+ carrier.md   5.0.0    <sha>   read (rule)"; } > "$dir/rule-line-no-sha.jsonl"
 
 # The same echo through the PowerShell tool, its result as an array of text
 # blocks rather than a plain string - both shapes occur in tool_result.content.
 { sessionstart; tool_call t1 PowerShell "Write-Output '$RULE_LINE'"
-  jq -cn --arg t "$RULE_LINE" '{type: "user", message: {role: "user", content: [{tool_use_id: "t1", type: "tool_result", content: [{type: "text", text: $t}], is_error: false}]}}'
+  js "$RULE_LINE"
+  printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":%s,"is_error":false}]}}\n' \
+    "[{\"type\":\"text\",\"text\":$REPLY}]"
 } > "$dir/rule-receipt-toolcmd-array.jsonl"
 
 # Issue ww3d/playbook#273: a receipt line a command merely CARRIES must not count - only one
@@ -293,6 +286,8 @@ EOF"
   tool_output t1 "" false; } > "$dir/rule-receipt-redirect.jsonl"
 { sessionstart; tool_call t1 Bash "gh pr comment 1 --body 'Gelesen: $RULE_LINE'"
   tool_output t1 "https://github.com/o/r/pull/1#issuecomment-1" false; } > "$dir/rule-receipt-data.jsonl"
+# The form with pipes, the path and "read" is no receipt line.
+{ sessionstart; assistant_text 'rule | .agents/rules/carrier.md | abc1234 | read'; } > "$dir/rule-pipe-form.jsonl"
 
 # Refused, but the result shows the line - the shape of the hook's own stage-2
 # denial, which quotes the receipt line in an is_error result
@@ -300,14 +295,16 @@ EOF"
 { sessionstart; tool_call t1 Bash "echo '$RULE_LINE'"
   tool_output t1 "$RULE_LINE" true; } > "$dir/rule-receipt-refused-echo.jsonl"
 
-# A compaction ends every rule receipt before it (.agents/rules/session.md,
-# "Pasted Texts and Compaction"). Claude Code marks it with a system line
+# A compaction ends every rule receipt before it (AGENTS.md,
+# core rule 2). Claude Code marks it with a system line
 # subtype "compact_boundary", always, and - where a SessionStart hook ran - an
 # attachment hookName "SessionStart:compact"; both shapes as measured on real
 # Windows transcripts. Either one cuts; a receipt after it counts again.
-compact_boundary() { jq -cn '{type: "system", subtype: "compact_boundary", content: "Conversation compacted", level: "info", compactMetadata: {trigger: "auto"}}'; }
+compact_boundary() {
+  printf '%s\n' '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted","level":"info","compactMetadata":{"trigger":"auto"}}'
+}
 compact_hook() {
-  jq -cn '{type: "attachment", attachment: {type: "hook_success", hookName: "SessionStart:compact", hookEvent: "SessionStart", content: ""}}'
+  printf '%s\n' '{"type":"attachment","attachment":{"type":"hook_success","hookName":"SessionStart:compact","hookEvent":"SessionStart","content":""}}'
 }
 { sessionstart; assistant_text "$RULE_LINE"; compact_boundary; } > "$dir/rule-receipt-then-compact.jsonl"
 { sessionstart; assistant_text "$RULE_LINE"; compact_hook; } > "$dir/rule-receipt-then-compact-hook.jsonl"
@@ -330,8 +327,7 @@ compact_hook() {
 { assistant_text "Normale Arbeit."; compact_boundary
   assistant_text "Weiter."; } > "$dir/compact-no-sessionstart.jsonl"
 # another hook's attachment is no session start
-{ jq -cn '{type: "attachment", attachment: {type: "hook_success", hookName: "PreToolUse:Bash",
-            hookEvent: "PreToolUse", content: ""}}'
+{ printf '%s\n' '{"type":"attachment","attachment":{"type":"hook_success","hookName":"PreToolUse:Bash","hookEvent":"PreToolUse","content":""}}'
   assistant_text "Normale Arbeit."; } > "$dir/other-hook-no-sessionstart.jsonl"
 
 { sessionstart; assistant_text "Normale Arbeit ohne Regel-Quittung."; } > "$dir/rule-no-receipt.jsonl"
@@ -374,21 +370,18 @@ HEAD_B="$(printf 'b%.0s' {1..40})"
 # The two reference files a review post rests on, receipted like a rule file; the first
 # fixture holds both, the second only gates.md.
 REF_DIR='.claude/skills/pr-poll-review/reference'
-REF_GATES="rule | $REF_DIR/gates.md | abc1234 | read"
-REF_CHECKS="rule | $REF_DIR/checks.md | abc1234 | read"
+REF_GATES="+ $REF_DIR/gates.md  5.0.0  abc1234  read"
+REF_CHECKS="+ $REF_DIR/checks.md  5.0.0  abc1234  read"
 { sessionstart; assistant_text "$REF_GATES
 $REF_CHECKS"; cat "$dir/review-head-a.jsonl"; } > "$dir/review-refs-both.jsonl"
 { sessionstart; assistant_text "$REF_GATES"; cat "$dir/review-head-a.jsonl"; } > "$dir/review-refs-gates-only.jsonl"
 { cat "$dir/review-refs-both.jsonl"; compact_boundary; } > "$dir/review-refs-then-compact.jsonl"
-# The two reference files in the line form of the read-receipt block, by their repository path.
-{ sessionstart; assistant_text "+ $REF_DIR/gates.md  5.0.0  abc1234  read
-+ $REF_DIR/checks.md  5.0.0  abc1234  read"; cat "$dir/review-head-a.jsonl"; } > "$dir/review-refs-new-both.jsonl"
 
 # Receipt shapes that must not count (the Stop hook): the memory line alone, the two lines in
 # two messages, and the old format whose first line was an H1 with a Konventionen group.
 { sessionstart; assistant_text 'Memory: — (not available in this environment)'; } > "$dir/mem-only.jsonl"
 { sessionstart
-  assistant_text 'Playbook 5.0.0 | Core AGENTS.md 1a2b3c4 · CLAUDE.md 5d6e7f8 · Audit — (none)'
+  assistant_text 'Playbook 5.0.0 | Core'
   assistant_text 'Memory: — (not available in this environment)'; } > "$dir/split-messages.jsonl"
 { sessionstart
   assistant_text '# Session-Quittung
@@ -402,25 +395,43 @@ $REF_CHECKS"; cat "$dir/review-head-a.jsonl"; } > "$dir/review-refs-both.jsonl"
 # compactions, typed inputs, a message of another session, own answers, a skill call, todos and
 # token shapes; the shapes as measured on a Claude Code transcript, the content synthetic.
 user_cmd() { # name, args
-  jq -cn --arg n "$1" --arg a "$2" '{type: "user", message: {role: "user", content: ("<command-name>/" + $n + "</command-name>\n<command-args>" + $a + "</command-args>")}, origin: {kind: "human"}}'
+  js "<command-name>/$1</command-name>"$'\n'"<command-args>$2</command-args>"
+  printf '{"type":"user","message":{"role":"user","content":%s},"origin":{"kind":"human"}}\n' "$REPLY"
 }
 user_peer() { # sender, text
-  jq -cn --arg s "$1" --arg t "$2" '{type: "user", timestamp: "2026-01-02T03:04:05.000Z", message: {role: "user", content: ("Another Claude session sent a message:\n[peer · from " + $s + " · msg_0001 · new]\n" + $t)}, origin: {kind: "peer"}}'
+  js "Another Claude session sent a message:"$'\n'"[peer · from $1 · msg_0001 · new]"$'\n'"$2"
+  printf '{"type":"user","timestamp":"2026-01-02T03:04:05.000Z","message":{"role":"user","content":%s},"origin":{"kind":"peer"}}\n' \
+    "$REPLY"
 }
-user_xpeer() { jq -cn --arg t "$1" '{type: "user", message: {role: "user", content: ("<cross-session-message>" + $t + "</cross-session-message>")}}'; }
-user_meta() { jq -cn --arg t "$1" '{type: "user", isMeta: true, message: {role: "user", content: $t}, origin: {kind: "human"}}'; }
-side_text() { jq -cn --arg t "$1" '{type: "user", isSidechain: true, message: {role: "user", content: $t}, origin: {kind: "human"}}'; }
-side_answer() { jq -cn --arg t "$1" '{type: "assistant", isSidechain: true, message: {role: "assistant", content: [{type: "text", text: $t}]}}'; }
-user_note() { jq -cn --arg t "$1" '{type: "user", message: {role: "user", content: $t}, origin: {kind: "task-notification"}}'; }
-compact_summary() { jq -cn --arg t "$1" '{type: "user", isCompactSummary: true, message: {role: "user", content: $t}}'; }
-queued() { jq -cn --arg t "$1" '{type: "attachment", attachment: {type: "queued_command", prompt: $t, origin: {kind: "human"}}}'; }
-skill_call() { jq -cn --arg s "$1" --arg a "$2" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "s1", name: "Skill", input: {skill: $s, args: $a}}]}}'; }
-todo_write() { jq -cn '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "w1", name: "TodoWrite", input: {todos: [{content: "Hooks bauen", status: "in_progress"}, {content: "Doku", status: "pending"}]}}]}}'; }
+user_line() { # leading fields, content text, trailing fields
+  js "$2"; printf '{"type":"user",%s"message":{"role":"user","content":%s}%s}\n' "$1" "$REPLY" "$3"
+}
+user_xpeer() { user_line '' "<cross-session-message>$1</cross-session-message>" ''; }
+user_meta() { user_line '"isMeta":true,' "$1" ',"origin":{"kind":"human"}'; }
+side_text() { user_line '"isSidechain":true,' "$1" ',"origin":{"kind":"human"}'; }
+side_answer() {
+  js "$1"
+  printf '{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":%s}]}}\n' "$REPLY"
+}
+user_note() { user_line '' "$1" ',"origin":{"kind":"task-notification"}'; }
+compact_summary() { user_line '"isCompactSummary":true,' "$1" ''; }
+queued() { js "$1"; printf '{"type":"attachment","attachment":{"type":"queued_command","prompt":%s,"origin":{"kind":"human"}}}\n' "$REPLY"; }
+skill_call() { # skill, args
+  local k; js "$1"; k="$REPLY"; js "$2"
+  asst "{\"type\":\"tool_use\",\"id\":\"s1\",\"name\":\"Skill\",\"input\":{\"skill\":$k,\"args\":$REPLY}}"
+}
+todo_write() {
+  asst '{"type":"tool_use","id":"w1","name":"TodoWrite","input":{"todos":[{"content":"Hooks bauen","status":"in_progress"},{"content":"Doku","status":"pending"}]}}'
+}
 task_create() { # id, subject, number
-  jq -cn --arg i "$1" --arg s "$2" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: $i, name: "TaskCreate", input: {subject: $s, description: $s}}]}}'
+  local i; js "$1"; i="$REPLY"; js "$2"
+  asst "{\"type\":\"tool_use\",\"id\":$i,\"name\":\"TaskCreate\",\"input\":{\"subject\":$REPLY,\"description\":$REPLY}}"
   tool_output "$1" "Task #$3 created successfully: $2" false
 }
-task_update() { jq -cn --arg n "$1" --arg s "$2" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "u1", name: "TaskUpdate", input: {taskId: $n, status: $s}}]}}'; }
+task_update() { # task number, status
+  local n; js "$1"; n="$REPLY"; js "$2"
+  asst "{\"type\":\"tool_use\",\"id\":\"u1\",\"name\":\"TaskUpdate\",\"input\":{\"taskId\":$n,\"status\":$REPLY}}"
+}
 CS_GHP='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 CS_SK='sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'
 { sessionstart
@@ -443,51 +454,8 @@ CS_SK='sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'
 { cat "$dir/compact-state-part.jsonl"
   compact_boundary; compact_summary 'Summary: Kolibriwolke nachgereicht, Token gesehen, steht hier.'
   compact_hook; } > "$dir/compact-state.jsonl"
-# Helpers of ww3d/playbook#487: an Agent tool_use of the main thread with a tool_result (foreground
-# helper) and a <task-notification> user line (background helper). The results must land in the
-# restore file's "Results of sub-agents (newest first)" section and in the cross-check extract's
-# HLP lines. Both carry a sentence that stands at no carrier yet.
-agent_tool_call() { # id, description, prompt
-  jq -cn --arg i "$1" --arg d "$2" --arg p "$3" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: $i, name: "Agent", input: {description: $d, prompt: $p, subagent_type: "general-purpose"}}]}}'
-}
-{ sessionstart
-  user_cmd dev-task 'org/repo#7 Startauftrag Nerzfell'
-  agent_tool_call ag_1 'competitor-check' 'Pruefe die Konkurrenz zum Nerzfell-Export.'
-  tool_output ag_1 'Befund des Vordergrund-Helfers: Konkurrent WaselX exportiert in Nerzfell.v2 - steht am Traeger nicht.' false
-  user_note '<task-notification>Hintergrund-Helfer fertig: Export-Spalte XVZ fehlt im Datensatz 42, wichtig fuer Nerzfell.</task-notification>'
-  assistant_text 'Antwort nach den Helfern.'
-  compact_boundary; compact_summary 'Summary: Nerzfell begonnen.'
-  compact_hook; } > "$dir/compact-state-helper-results.jsonl"
-# Rebuke, own proposal, and pending items of the compaction summary (ww3d/playbook#487 REQ-039..041).
-# The cross-check.md step 2 reads a rebuke as a demand, an own proposal without future form as an
-# open point, and the pending items of the last compaction summary as inputs of their own; the
-# jq extract carries them as IN (rebuke), OUT (proposal) and PEN (summary pending).
-{ sessionstart
-  user_cmd dev-task 'org/repo#9 Startauftrag Dachsbau'
-  user_text 'nutzt du denn nicht mcp? warum kommen so fehler?'
-  assistant_text 'Besser ist eine feste Sperre: Phase 2 mit PLAYBOOK_LOCK_SEND_RE deckt das ab.'
-  user_text 'halt dich an die regeln'
-  assistant_text 'Ich werde die Phase 2 pruefen und melde zurueck.'
-  compact_boundary
-  compact_summary 'Summary: Dachsbau laeuft.\n\nPending Tasks:\n- Offene Pending-Zeile Fuchsbau, kein Traeger\n- Offene Pending-Zeile Reineke, kein Traeger\n'
-  compact_hook; } > "$dir/compact-state-rebuke-proposal-pending.jsonl"
-# No compaction summary yet (ww3d/playbook#487 REQ-042): the summary is written after the hook,
-# measured by the orchestrator 2026-10-28T1725Z. The fixture holds the boundary and nothing after
-# it; restore-compact-state.sh must say the loss check is the helper's then.
-{ sessionstart
-  user_cmd dev-task 'org/repo#11 Startauftrag Luchsfell'
-  user_text 'Pruefe das Luchsfell am Traeger.'
-  assistant_text 'Antwort vor der Verdichtung.'
-  compact_boundary; } > "$dir/compact-state-no-summary.jsonl"
-# A long input without a summary yet: its first 117 characters carry words the summary will have, its end
-# a branch and a deadline the summary lacks (ww3d/playbook#487).
-{ sessionstart
-  user_text "Bitte pruefe den Luchsbau gruendlich und schreibe den Befund an den Traeger, danach kommt die Abstimmung mit dem Team; wichtig: der Branch heisst feat/marderweg und die Frist endet Donnerstag."
-  assistant_text 'Antwort vor der Verdichtung.'
-  compact_boundary; } > "$dir/compact-state-no-summary-long.jsonl"
-# An own promise in the last answer before the compaction and no skill call (ww3d/playbook#487): the
-# restore file names it as the open step; the counter fixture has a later tool result that carries
-# its key words, and a sentence in the perfect that promises nothing.
+# The step is the last own text before the compaction (ww3d/playbook#487): a promise of the last answer, and
+# the counter fixture where a later own text in the perfect follows a tool result.
 { sessionstart
   user_text 'Wie viele Labels plan/* gibt es je Repo?'
   assistant_text 'Ich zaehle jetzt die Labels plan/* je Repo nach und melde den Stand.'
@@ -500,23 +468,6 @@ agent_tool_call() { # id, description, prompt
   assistant_text 'Ich habe die Labels gezaehlt.'
   compact_boundary; compact_summary 'Summary: Labels gezaehlt.'
   compact_hook; } > "$dir/compact-state-open-step-proven.jsonl"
-# Peers without "from" (ww3d/playbook#487): a pinboard notice, one with only a delivery id, one with neither.
-{ sessionstart
-  user_text 'Start Kormoran.'
-  user_xpeer 'Meldungen vom Pinboard: Frage 512 ist offen.'
-  user_xpeer 'Zustellung msg_01AbC9 ohne Absender.'
-  user_xpeer 'Seeadler meldet sich ohne Absender.'
-  user_peer ctrl-test-8 'Mit Absender, Fundstelle Pinboard im Text.'
-  compact_boundary; compact_summary 'Summary: Kormoran.'
-  compact_hook; } > "$dir/compact-state-senders.jsonl"
-# Every section near its budget, together above the total cap of the restore file.
-big="$(printf '%800s' '' | tr ' ' y)"
-{ sessionstart
-  user_cmd dev-task "org/repo#13 $(printf '%30000s' '' | tr ' ' z)"
-  for i in $(seq 1 40); do user_text "Eingabe $i $big"; assistant_text "Antwort $i $big"; done
-  for i in $(seq 1 20); do user_peer "ctrl-big-$i" "Peer $i $big"; user_note "<task-notification>Notiz $i $big</task-notification>"; done
-  compact_boundary; compact_summary 'Summary: gross.'
-  compact_hook; } > "$dir/compact-state-big.jsonl"
 # todos by TaskCreate/TaskUpdate; the third is deleted
 { sessionstart; user_text 'Aufgaben anlegen bitte.'
   task_create c1 'Erste Aufgabe' 1; task_create c2 'Zweite Aufgabe' 2; task_create c3 'Dritte Aufgabe' 3
@@ -540,35 +491,8 @@ big="$(printf '%800s' '' | tr ' ' y)"
 } > "$dir/compact-state-edges-part.jsonl"
 { cat "$dir/compact-state-edges-part.jsonl"
   compact_boundary; compact_summary 'Summary: Wombatfell doppelt gesagt, /review org/repo#3.'; } > "$dir/compact-state-edges.jsonl"
-# Many inputs the summary lacks, and answers above the section budget
-long="$(printf '%600s' '' | tr ' ' x)"
-{ sessionstart
-  for i in $(seq 1 30); do user_text "Verlorene Eingabe Nummer $i mit Wortlaut Flamingo$i und Ibisfeder$i."; done
-  for i in $(seq 1 40); do user_text "Frage $i"; assistant_text "Antwort $i $long"; done
-  compact_boundary; compact_summary 'Summary: nichts davon.'; } > "$dir/compact-state-many.jsonl"
 # Built-in slash commands after the skill call: neither a step nor an input
 { sessionstart; user_text 'Start Pinguinlauf.'
   skill_call dev-task 'org/repo#4'; user_cmd compact 'Fokus Pinguin'; user_cmd model 'opus'
   compact_boundary; compact_summary 'Summary: Pinguinlauf.'; } > "$dir/compact-state-filtered.jsonl"
-# An input without a word of five characters has no key words to check
-{ sessionstart; user_text 'Ja gut so.'; user_text 'Bitte Steinbock pruefen.'
-  compact_boundary; compact_summary 'Summary: nichts.'; } > "$dir/compact-state-short.jsonl"
-# Two compactions after the save: the save belongs to an older one, the part lies between the two
-{ sessionstart; user_text 'Vor dem Sichern Dachsbau.'; } > "$dir/compact-state-twice-part.jsonl"
-{ cat "$dir/compact-state-twice-part.jsonl"
-  compact_boundary; compact_summary 'Summary: Dachsbau.'
-  user_text 'Zwischen den Grenzen Fischotter.'
-  compact_boundary; compact_summary 'Summary: Fischotter.'; } > "$dir/compact-state-twice.jsonl"
-# For the cross-check helper: the maintainer's answer arrives only as a message, before the previous
-# compaction, and stands at no carrier; the own commitment after it neither.
-{ sessionstart
-  user_cmd dev-task 'org/repo#5 Startauftrag Reiherbucht'
-  assistant_text 'Frage an den Controller: Variante a oder b fuer den Reiherbucht-Export?'
-  user_peer ctrl-test-7 'Antwort des Menschen: Variante b, Export nach Seidenreiher-Format.'
-  assistant_text 'Ich baue Variante b und trage sie in org/repo#5 nach.'
-  compact_boundary; compact_summary 'Summary: Reiherbucht begonnen.'
-  user_text 'Weiter mit Reiherbucht.'
-  assistant_text 'Weiter.'
-  compact_boundary; compact_summary 'Summary: Reiherbucht weiter.'
-  compact_hook; } > "$dir/compact-state-answer.jsonl"
 printf 'fixtures in %s\n' "$dir"

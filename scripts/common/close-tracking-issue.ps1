@@ -6,7 +6,7 @@
     request names - but only if it is closable.
 
 .DESCRIPTION
-    .agents/rules/carrier.md, section "Tracking Issue", has whoever merges
+    the controller-mode skill, section "Schliessen des Tracking Issues", has whoever merges
     close the tracking issue. This script does it in one step and keeps the
     closing rule out of the hands of memory: the issues are the ones named by
     `Refs #N` / `Closes #N` (and the other keywords of the PR description
@@ -148,6 +148,7 @@ $arguments = @('-NoProfile', '-Command', "$pinUtf8; $finderCall; $exitLikeFile")
 
 # Native output decoded as UTF-8, whatever the console code page: `& $withUtf8Output { <call> } <arguments>`.
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
+$invokeGh = Join-Path $PSScriptRoot 'invoke-gh.ps1'
 
 $pwsh = Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 $pwshPath = if ($pwsh) { $pwsh.Source } else { [System.Environment]::ProcessPath }
@@ -191,10 +192,10 @@ foreach ($number in $named) {
                 $commentFile = New-TemporaryFile
                 try {
                     Set-Content -LiteralPath $commentFile -Value $judge.Note -Encoding utf8NoBOM
-                    & gh api -X POST "repos/$Repo/issues/$number/comments" -F "body=@$commentFile" > $null
-                    if ($LASTEXITCODE -ne 0) { throw "comment on $label failed (gh exited $LASTEXITCODE)" }
-                    & gh api -X PATCH "repos/$Repo/issues/$number" -f state=closed -f state_reason=completed > $null
-                    if ($LASTEXITCODE -ne 0) { throw "closing $label failed (gh exited $LASTEXITCODE)" }
+                    $posted = & $invokeGh -Argument 'api', '-X', 'POST', "repos/$Repo/issues/$number/comments", '-F', "body=@$commentFile"
+                    if ($posted.ExitCode -ne 0) { throw "comment on $label failed (gh exited $($posted.ExitCode)): $($posted.Error)" }
+                    $closed = & $invokeGh -Argument 'api', '-X', 'PATCH', "repos/$Repo/issues/$number", '-f', 'state=closed', '-f', 'state_reason=completed'
+                    if ($closed.ExitCode -ne 0) { throw "closing $label failed (gh exited $($closed.ExitCode)): $($closed.Error)" }
                     Write-Output "$label closed - $($judge.Title)"
                 } catch {
                     $failed = $true

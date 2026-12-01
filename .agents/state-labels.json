@@ -1,0 +1,11 @@
+{
+  "about": "The state label a tracking issue carries after each event (ww3d/playbook#577). The session that causes an event sets its label.",
+  "rows": [
+    { "event": "tracking-issue-opened", "label": "state:design", "part": "label", "kinds": ["design"] },
+    { "event": "pr-draft-opened", "label": "state:dev", "part": "label" },
+    { "event": "pr-ready", "label": "state:review", "part": "label" },
+    { "event": "pr-approved", "label": "state:gate", "part": "label" },
+    { "event": "pr-merged", "label": "state:release", "part": "label" },
+    { "event": "resting", "label": null, "part": "label" }
+  ]
+}

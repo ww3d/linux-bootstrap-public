@@ -49,7 +49,7 @@ result="$(jq -cn --arg t "$(printf 'M file.txt\\n%.0s' {1..40})" '{type:"user",m
 block="$(for _ in $(seq 1 50); do printf '%s\n%s\n%s\n' "$text" "$tool" "$result"; done)"
 for _ in $(seq 1 60); do printf '%s\n' "$block"; done > "$work/transcript.jsonl"
 { cat "$work/transcript.jsonl"
-  jq -cn '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"rule | .agents/rules/docs.md | abc1234 | read"}]}}'
+  jq -cn '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"+ docs.md      5.0.0    abc1234   read (rule)"}]}}'
 } > "$work/receipted.jsonl"
 
 root="$(native "$repo")"
@@ -91,7 +91,7 @@ done
 # skills), cold (empty SHA cache) and warm (the cache of the run before).
 proj="$work/proj"
 mkdir -p "$proj/docs/common" "$proj/docs/decisions" "$proj/.agents/tech" "$proj/.agents/rules"
-printf '# P\n' > "$proj/CLAUDE.md"; printf '# A\n' > "$proj/AGENTS.md"; printf '1.0.0\n' > "$proj/.playbook-version"
+printf '# P\n' > "$proj/CLAUDE.md"; printf '# A\n' > "$proj/AGENTS.md"; printf '1.0.0\n' > "$proj/VERSION"
 for i in $(seq 1 51); do printf '# Doc %s\n\nStand: build %s\n' "$i" "$i" > "$proj/docs/doc-$i.md"; done
 for i in $(seq 1 4); do printf '# c\n' > "$proj/docs/common/c$i.md"; done
 for i in $(seq 1 87); do printf '# log\n' > "$proj/docs/decisions/2026-08-$(printf '%02d' $(( i % 28 + 1 )))T$(printf '%04d' "$i")-log.md"; done
@@ -157,11 +157,12 @@ bench_hook "record-rule-read, 50 KB Read"  record-rule-read.sh "$read_big"
 bench_hook "record-rule-read, 50 KB rule"  record-rule-read.sh "$read_rule"
 bench_hook "require-rule-read, 50 KB call" require-rule-read.sh "$shell_big"
 
-# The two compaction hooks (ww3d/playbook#439) on sessions of about 1, 10 and 40 MB: 200 typed
+# The two compaction hooks (ww3d/playbook#487) on sessions of about 1, 10 and 40 MB: 200 typed
 # inputs, 50 messages of other sessions and 200 own answers spread through ordinary work, repeated
 # to the size with the texts numbered per repetition (@R@), so the distinct inputs grow with it.
 # As in production, the save runs before the boundary and the summary are written and
-# the restore after, so the loss check runs over every input. New side only - the ref does not have
+# the restore after; without a save state of session-state.sh the restore reads the whole transcript, the
+# worst case. It writes into a project folder of the run, never the repo. New side only - the ref does not have
 # them yet. Besides the time, what a compaction brings back: the characters of the restore file and
 # of the context the hook injects, both counted by wc -m.
 human() { jq -cn --arg t "$1" '{type:"user",message:{role:"user",content:$t},origin:{kind:"human"}}'; }
@@ -177,10 +178,49 @@ chunk="$work/compact-chunk.jsonl"
   done
   cat "$work/transcript.jsonl"
 } > "$chunk"
-csgate="$work/cs-tmp/claude-rule-gate"
-mkdir -p "$csgate"
+csgate="$work/cs-tmp/claude-rule-gate"; csproj="$work/cs-proj"
+mkdir -p "$csgate" "$csproj"
+# The ref's compaction hooks (ww3d/playbook#692): the restore is measured old against new; none there leaves "-".
+oldhooks="$work/oldref/.claude/hooks"; mkdir -p "$work/oldref"
+(cd "$repo" && MSYS_NO_PATHCONV=1 git archive "$ref" .claude/hooks) | tar -x -C "$work/oldref" 2>/dev/null || oldhooks=""
+restore_ms() { # hooks folder, restore input -> globals r_ms (time in ms), r_out (output), r_chars (its file's size)
+  local t0 t1
+  rm -f "$csproj/.agent/state/bc-restore.md" # an earlier file with open boxes would move the start back
+  t0=$EPOCHREALTIME
+  r_out="$(printf '%s' "$2" | TMPDIR="$work/cs-tmp" CLAUDE_PROJECT_DIR="$(native "$csproj")" bash "$1/restore-compact-state.sh")"
+  t1=$EPOCHREALTIME; r_ms="$(ms "$t0" "$t1")"
+  r_chars="$(wc -m < "$csproj/.agent/state/bc-restore.md" 2>/dev/null | tr -d ' ')"
+}
+# ww3d/playbook#692: the same two hooks with many old sub-agent files beside the transcript (none inside the
+# window of compaction_owner), the ref's hooks against the working tree's, interleaved. Size: BENCH_AGENT_FILES (398).
+agents="${BENCH_AGENT_FILES:-398}"
+agent_files_case() { # transcript before the boundary, transcript after it, PreCompact input, SessionStart input
+  local dir i side hooks s_old=() s_new=() r_old=() r_new=()
+  [ -n "$oldhooks" ] || { printf '%-30s %s\n' "save/restore + $agents files" "skipped: no .claude/hooks at $ref"; return 0; }
+  for dir in "${1%.jsonl}" "${2%.jsonl}"; do
+    mkdir -p "$dir/subagents"
+    for i in $(seq 1 "$agents"); do
+      printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-01-01T00:00:00.000Z"}\n' > "$dir/subagents/agent-$i.jsonl"
+    done
+    touch -d '-1 hour' "$dir"/subagents/agent-*.jsonl
+  done
+  for _ in $(seq 1 "$runs"); do
+    for side in old new; do
+      hooks="$repo/.claude/hooks"; [ "$side" = old ] && hooks="$oldhooks"
+      t0=$EPOCHREALTIME
+      printf '%s' "$3" | TMPDIR="$work/cs-tmp" CLAUDE_PROJECT_DIR="$root" bash "$hooks/save-compact-state.sh" >/dev/null
+      t1=$EPOCHREALTIME
+      printf '%s' "$4" | TMPDIR="$work/cs-tmp" CLAUDE_PROJECT_DIR="$(native "$csproj")" bash "$hooks/restore-compact-state.sh" >/dev/null
+      t2=$EPOCHREALTIME
+      if [ "$side" = old ]; then s_old+=("$(ms "$t0" "$t1")"); r_old+=("$(ms "$t1" "$t2")")
+      else s_new+=("$(ms "$t0" "$t1")"); r_new+=("$(ms "$t1" "$t2")"); fi
+    done
+  done
+  printf '%-30s %8s %8s   %s\n' "save, 1 MB + $agents files" "$(median "${s_old[@]}")" "$(median "${s_new[@]}")" "sub-agent files, none young"
+  printf '%-30s %8s %8s   %s\n' "restore, 1 MB + $agents files" "$(median "${r_old[@]}")" "$(median "${r_new[@]}")" "sub-agent files, none young"
+}
 printf '\n%-30s %8s %8s   %s\n' "compaction hooks" "old ms" "new ms" "brought back"
-for mb in 1 10 40; do
+for mb in ${BENCH_SIZES:-1 10 40}; do
   part="$work/compact-$mb.jsonl"; cs="$work/compact-$mb-full.jsonl"; : > "$part"
   rep=0
   while [ "$(wc -c < "$part")" -lt $(( mb * 1000000 )) ]; do rep=$((rep + 1)); sed "s/@R@/$rep/g" "$chunk" >> "$part"; done
@@ -189,23 +229,55 @@ for mb in 1 10 40; do
     jq -cn '{type:"user",isCompactSummary:true,message:{role:"user",content:"Summary: Abschnitte geprueft."}}'
   } > "$cs"
   pre="$(jq -cn --arg t "$(native "$part")" --arg c "$root" '{session_id:"bc",transcript_path:$t,cwd:$c,trigger:"auto"}')"
-  post="$(jq -cn --arg t "$(native "$cs")" --arg c "$root" '{session_id:"bc",transcript_path:$t,cwd:$c,source:"compact"}')"
-  save=(); restore=(); ctx=""; rules=0
+  post="$(jq -cn --arg t "$(native "$cs")" --arg c "$(native "$csproj")" '{session_id:"bc",transcript_path:$t,cwd:$c,source:"compact"}')"
+  save=(); restore=(); restore_old=(); saved=(); saved_old=(); ctx=""; chars=0; rules=0
   for _ in $(seq 1 "$runs"); do
     for r in pr code docs carrier evidence; do : > "$csgate/bc-read-main-$r"; done
     t0=$EPOCHREALTIME
     printf '%s' "$pre" | TMPDIR="$work/cs-tmp" CLAUDE_PROJECT_DIR="$root" bash "$repo/.claude/hooks/save-compact-state.sh"
     t1=$EPOCHREALTIME
     rules="$(sed -n '2,$p' "$csgate/bc-compact-rules" | wc -l | tr -d ' ')" # the restore uses the save up
-    t2=$EPOCHREALTIME
-    out="$(printf '%s' "$post" | TMPDIR="$work/cs-tmp" CLAUDE_PROJECT_DIR="$root" bash "$repo/.claude/hooks/restore-compact-state.sh")"
-    t3=$EPOCHREALTIME
-    save+=("$(ms "$t0" "$t1")"); restore+=("$(ms "$t2" "$t3")")
+    save+=("$(ms "$t0" "$t1")")
+    restore_ms "$repo/.claude/hooks" "$post"; restore+=("$r_ms"); out="$r_out"; chars="$r_chars"
     ctx="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // ""' | tr -d '\r')"
+    # Without a save state the restore reads the whole transcript (the worst case above); with one it starts at the
+    # cursor of the last save: the same session, the cursor at the end of the part before the compaction.
+    if [ -n "$oldhooks" ]; then restore_ms "$oldhooks" "$post"; restore_old+=("$r_ms"); fi
+    printf '{"cursor":{"line":%s,"uuid":""},"checked":"bench","checkedAt":"%s","carriers":[]}\n' \
+      "$(wc -l < "$part" | tr -d ' ')" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$csproj/.agent/state/bc.json"
+    restore_ms "$repo/.claude/hooks" "$post"; saved+=("$r_ms")
+    if [ -n "$oldhooks" ]; then restore_ms "$oldhooks" "$post"; saved_old+=("$r_ms"); fi
+    rm -f "$csproj/.agent/state/bc.json"
   done
   printf '%-30s %8s %8s   %s\n' "save-compact-state, $mb MB" "-" "$(median "${save[@]}")" "$rules rule files"
-  printf '%-30s %8s %8s   %s\n' "restore-compact-state, $mb MB" "-" "$(median "${restore[@]}")" \
-    "file $(wc -m < "$csgate/bc-compact-restore.md" | tr -d ' ') chars, context $(printf '%s' "$ctx" | wc -m | tr -d ' ') chars"
+  printf '%-30s %8s %8s   %s\n' "restore, no save, $mb MB" "${restore_old[*]:+$(median "${restore_old[@]}")}" "$(median "${restore[@]}")" \
+    "file $chars chars, context $(printf '%s' "$ctx" | wc -m | tr -d ' ') chars"
+  printf '%-30s %8s %8s   %s\n' "restore, saved at end, $mb MB" "${saved_old[*]:+$(median "${saved_old[@]}")}" "$(median "${saved[@]}")" \
+    "cursor at the end of the part before the compaction"
+  [ "$mb" != 1 ] || agent_files_case "$part" "$cs" "$pre" "$post"
+done
+
+# The start of a successor (ww3d/playbook#727): restore-compact-state.sh on source "startup" with .agent/succession.json
+# naming a predecessor of BENCH_SUCC_SIZES MB (default 6) without check line and bookmark, so the whole transcript is
+# read - the worst case; no task, so no forge call. Median and p95 of the runs; the gate of the spec is p95 <= 20 s.
+p95() { printf '%s\n' "$@" | sort -n | awk '{ v[NR] = $1 } END { i = int(NR * 0.95 + 0.999); print v[i < 1 ? 1 : i] }'; }
+for mb in ${BENCH_SUCC_SIZES:-6}; do
+  sproj="$work/succ-proj-$mb"; pred="$work/succ-pred-$mb.jsonl"; : > "$pred"; rep=0
+  mkdir -p "$sproj/.agent" "$sproj/.agents/rules"; : > "$sproj/.agents/rules/chat.md"
+  while [ "$(wc -c < "$pred")" -lt $(( mb * 1000000 )) ]; do rep=$((rep + 1)); sed "s/@R@/$rep/g" "$chunk" >> "$pred"; done
+  jq -n --arg t "$(native "$pred")" --arg w "$(native "$sproj")" \
+    '{v: 1, why: "succeeds", predecessor: {name: "bench-pred", id: "x", kind: "dev"}, task: null, transcripts: [$t], workDir: $w}' \
+    > "$sproj/.agent/succession.json"
+  own="$work/succ-own.jsonl"; answer "Start." > "$own"
+  succ=()
+  for i in $(seq 1 "$runs"); do
+    rm -f "$sproj/.agent/state/"*succession.done
+    in="$(jq -cn --arg s "bs$i" --arg t "$(native "$own")" '{session_id:$s,transcript_path:$t,hook_event_name:"SessionStart",source:"startup"}')"
+    t0=$EPOCHREALTIME
+    printf '%s' "$in" | TMPDIR="$work/cs-tmp" CLAUDE_PROJECT_DIR="$(native "$sproj")" bash "$repo/.claude/hooks/restore-compact-state.sh" > /dev/null
+    t1=$EPOCHREALTIME; succ+=("$(ms "$t0" "$t1")")
+  done
+  printf '%-30s %8s %8s   %s\n' "successor start, $mb MB" "-" "$(median "${succ[@]}")" "p95 $(p95 "${succ[@]}") ms of $runs runs, $(wc -c < "$pred" | tr -d ' ') bytes"
 done
 
 floor=()

@@ -1,11 +1,16 @@
 {
   "kinds": {
-    "design": { "model": "opus", "autoCompactWindow": "0", "selfCompact": true, "idleCompact": false, "rotateAt": "70%" },
-    "research": { "model": "opus", "autoCompactWindow": "0", "selfCompact": true, "idleCompact": false, "rotateAt": "70%" },
-    "dev": { "model": "sonnet", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0" },
-    "review": { "model": "opus", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0" },
-    "controller": { "model": "opus", "autoCompactWindow": "0", "selfCompact": true, "idleCompact": null, "rotateAt": "400000" },
-    "orchestrator": { "model": "opus", "autoCompactWindow": "0", "selfCompact": true, "idleCompact": null, "rotateAt": "400000" }
+    "design": { "model": "opus", "effort": "high", "autoCompactWindow": "0", "selfCompact": true, "idleCompact": false, "rotateAt": "70%", "atMark": "rotate", "saveEvery": "60m" },
+    "research": { "model": "opus", "effort": "medium", "autoCompactWindow": "0", "selfCompact": true, "idleCompact": false, "rotateAt": "70%", "atMark": "rotate", "saveEvery": "60m" },
+    "dev": { "model": "sonnet", "effort": "medium", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0", "atMark": "notice", "saveEvery": "0" },
+    "review": { "model": "opus", "effort": "high", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0", "atMark": "notice", "saveEvery": "0" },
+    "controller": { "model": "opus", "effort": "high", "autoCompactWindow": "600000", "selfCompact": true, "idleCompact": null, "rotateAt": "400000", "atMark": "compact", "saveEvery": "30m" },
+    "orchestrator": { "model": "opus", "effort": "high", "autoCompactWindow": "600000", "selfCompact": true, "idleCompact": null, "rotateAt": "400000", "atMark": "compact", "saveEvery": "30m" }
+  },
+  "subAgents": {
+    "waveCritical": { "model": "opus", "effort": "high" },
+    "waveOther": { "model": "sonnet", "effort": "medium" },
+    "mechanical": { "model": "haiku", "effort": "low" }
   },
   "skills": {
     "/ccweb-prompt": "design",
@@ -13,5 +18,6 @@
     "/pr-poll-review": "review",
     "/controller-mode": "controller"
   },
-  "defaultKind": "dev"
+  "defaultKind": "dev",
+  "maxEffort": "xhigh"
 }

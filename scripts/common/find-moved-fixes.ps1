@@ -16,8 +16,8 @@
 
     The new carrier lines, from two sources:
 
-    * file - every line the PR adds to roadmap.md or backlog.md (in the
-      repository root or under docs/), taken from the PR's own diff.
+    * file - every line the PR adds to docs/roadmap.md or docs/backlog.md,
+      taken from the PR's own diff.
     * tracking-issue - every line that is new in the body of a tracking issue
       since the work on the PR began. The start is the earlier of the PR's
       creation and the author date of its first commit: review waves run
@@ -26,6 +26,13 @@
       exposes over GraphQL only (userContentEdits). Where GraphQL is blocked
       (a web session, .agents/rules/pr.md section "Forge Tooling") that source is reported
       as unavailable, never as empty.
+
+    The one exception in a tracking issue body: the lines under its heading
+    `## Hand-back` (up to the next heading of level 1 or 2) are never new
+    carrier lines. That section holds only the state of a steering session,
+    no carrier (.agents/rules/controller.md, section "Controller Sessions"), and is
+    replaced at every cut. A heading inside a code fence neither opens nor
+    ends it. Every other section, Open points included, counts as before.
 
     Lines are grouped into points: a list item, or a paragraph. A point that
     is struck through (`~~`) or a ticked checkbox is a delivered one and is
@@ -66,9 +73,6 @@
                       tracking issue. Not blocking by itself; the reviewer
                       checks that the target exists and is open. Without
                       `#N` it is a moved-fix.
-
-    The old German forms `**Kein Fix bekannt:**`, `**Nur im Fremd-Repo:**` and
-    `**Eigener PR:**` are read as well until playbook 26.0.0.
 
     Plus one `source-report` entry per source read (new lines, points, hits),
     and one `unavailable` entry per source that could not be read.
@@ -145,22 +149,18 @@ if (-not $Path) { $Path = Split-Path -Path (Split-Path -Path $PSScriptRoot -Pare
 $root = (Resolve-Path -LiteralPath $Path).ProviderPath
 
 # The carrier files this script reads rather than targets - the only places
-# carrier.md lets a point stand beside the tracking issue. The root files until playbook 26.0.0, the first
-# MAJOR after the move to docs/.
-$carrierFilePattern = '^(?:docs/)?(?:roadmap|backlog)\.md$'
+# carrier.md lets a point stand beside the tracking issue.
+$carrierFilePattern = '^docs/(?:roadmap|backlog)\.md$'
 # The one form that lets a point in a PR file stand at a carrier (carrier.md,
 # section "Carrier Requirement"). Literal, case-sensitive: author, rule and
 # script must know the same string.
-# old German forms read until playbook 26.0.0 (ww3d/playbook#356)
-$noKnownFixPattern = '\*\*(?:No known fix|Kein Fix bekannt):\*\*'
+$noKnownFixPattern = '\*\*No known fix:\*\*'
 # The second form: the fix lies in the named foreign repository only. Same
 # literal, case-sensitive marker; the owner/repo after it is what makes it one.
-# old German forms read until playbook 26.0.0 (ww3d/playbook#356)
-$foreignRepoPattern = '\*\*(?:Foreign repo only|Nur im Fremd-Repo):\*\*\s+[`<\[]?(?<repo>[\w-]+/[\w.-]*[\w-])#\d+'
+$foreignRepoPattern = '\*\*Foreign repo only:\*\*\s+[`<\[]?(?<repo>[\w-]+/[\w.-]*[\w-])#\d+'
 # The third form: buildable work waiting for its own PR, which the named open PR or
 # tracking issue commissions; a session name is no target.
-# old German forms read until playbook 26.0.0 (ww3d/playbook#356)
-$ownPrPattern = '\*\*(?:Own PR|Eigener PR):\*\*\s+[`<\[]?[\w-]+/[\w.-]*[\w-]#\d+'
+$ownPrPattern = '\*\*Own PR:\*\*\s+[`<\[]?[\w-]+/[\w.-]*[\w-]#\d+'
 $itemStartPattern = '^\s*(?:[-*+]|\d+[.)])\s'
 $fencePattern = '^\s*(```|~~~)'
 # After the list marker and an optional checkbox: a point that opens struck
@@ -198,6 +198,32 @@ $pointsOf = {
         $owner[$i] = $current
     }
     return , $owner
+}
+
+# The section `## Hand-back` of a tracking issue holds a steering session's state, no carrier
+# (.agents/rules/controller.md, section "Controller Sessions"), and is replaced at every cut: its lines
+# are never new carrier lines. The section runs to the next heading of level 1 or 2; a heading
+# inside a code fence neither opens nor ends it.
+function Clear-HandBackLine {
+    param([string[]] $Lines, [bool[]] $IsNew)
+    $inSection = $false
+    $inFence = $false
+    $inStatus = $false
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        # The machine section of the glance block (edit-issue-body.ps1 writes it) is no carrier either.
+        if (-not $inFence -and $Lines[$i] -match '^<!-- status:begin ') { $inStatus = $true }
+        if ($inStatus) {
+            $IsNew[$i] = $false
+            if ($Lines[$i] -match '^<!-- status:end -->') { $inStatus = $false }
+            continue
+        }
+        if ($Lines[$i] -match $fencePattern) { $inFence = -not $inFence }
+        elseif (-not $inFence -and $Lines[$i] -match '^\s{0,3}#{1,2}\s') {
+            $inSection = $Lines[$i] -match '^\s{0,3}##\s+Hand-back\s*$'
+            continue
+        }
+        if ($inSection) { $IsNew[$i] = $false }
+    }
 }
 
 # A Markdown link or a source citation names a file without the point being about it.
@@ -274,17 +300,18 @@ $checkCarrier = {
 
 # Native output decoded as UTF-8, whatever the console code page: `& $withUtf8Output { <call> } <arguments>`.
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
+$invokeGh = Join-Path $PSScriptRoot 'invoke-gh.ps1'
 
 try {
     $repoSlug = $Repo
     if (-not $repoSlug) {
         Push-Location -LiteralPath $root
         try {
-            $repoSlug = "$(& gh api 'repos/{owner}/{repo}' --jq .full_name 2>$null)".Trim()
-            if ($LASTEXITCODE -ne 0 -or -not $repoSlug) {
-                throw "the repository could not be resolved (gh exited $LASTEXITCODE) - pass -Repo owner/name"
+            $resolved = & $invokeGh -Argument 'api', 'repos/{owner}/{repo}', '--jq', '.full_name'
+            $repoSlug = ($resolved.Output -join '').Trim()
+            if ($resolved.ExitCode -ne 0 -or -not $repoSlug) {
+                throw "the repository could not be resolved (gh exited $($resolved.ExitCode): $($resolved.Error)) - pass -Repo owner/name"
             }
-            $global:LASTEXITCODE = 0
         } finally {
             Pop-Location
         }
@@ -355,7 +382,7 @@ if ($null -ne $pull) {
         Add-Entry -Result 'source-report' -Carrier 'names' -Text 'git ls-files unavailable - only full repository paths are matched'
     }
 
-    # Source 1: roadmap.md / backlog.md lines the diff adds.
+    # Source 1: docs/roadmap.md / docs/backlog.md lines the diff adds.
     foreach ($file in @($files | Where-Object { $_.filename -match $carrierFilePattern -and $_.status -ne 'removed' })) {
         try {
             if ($null -eq $file.PSObject.Properties['patch'] -or -not $file.patch) { throw 'the diff carries no patch for it' }
@@ -421,10 +448,9 @@ if ($null -ne $pull) {
                 do {
                     $arguments = @('api', 'graphql', '-f', "query=$query", '-f', "owner=$owner", '-f', "name=$name", '-F', "number=$number")
                     if ($cursor) { $arguments += @('-f', "cursor=$cursor") }
-                    $raw = & $withUtf8Output { & gh @arguments 2>$null }
-                    if ($LASTEXITCODE -ne 0) { throw "the edit history is readable over GraphQL only, and gh exited $LASTEXITCODE" }
-                    $global:LASTEXITCODE = 0
-                    $page = ($raw | ConvertFrom-Json).data.repository.issue.userContentEdits
+                    $reply = & $invokeGh -Argument $arguments
+                    if ($reply.ExitCode -ne 0) { throw "the edit history is readable over GraphQL only, and gh exited $($reply.ExitCode): $($reply.Error)" }
+                    $page = (($reply.Output -join "`n") | ConvertFrom-Json).data.repository.issue.userContentEdits
                     foreach ($node in $page.nodes) { $edits.Add($node) }
                     $cursor = if ($page.pageInfo.hasNextPage) { $page.pageInfo.endCursor } else { $null }
                 } while ($cursor)
@@ -453,6 +479,7 @@ if ($null -ne $pull) {
             for ($i = 0; $i -lt $lines.Count; $i++) {
                 if ([int]$remaining[$lines[$i]] -gt 0) { $remaining[$lines[$i]]-- } else { $isNew[$i] = $true }
             }
+            Clear-HandBackLine $lines $isNew
             # A new line's origin: the first edit since the work began whose
             # body carries it, else the opening of an issue younger than that.
             $originOf = [string[]]::new($lines.Count)

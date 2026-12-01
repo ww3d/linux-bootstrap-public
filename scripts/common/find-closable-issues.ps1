@@ -7,10 +7,10 @@
     carrier.
 
 .DESCRIPTION
-    .agents/rules/carrier.md, section "Tracking Issue", makes whoever merges
+    the controller-mode skill, section "Schliessen des Tracking Issues", makes whoever merges
     the PR that ticks off an issue's last point responsible for closing it -
     every issue with a checklist, label `tracking` or not - once both checks
-    from section "Carrier Requirement" have run: no unticked checkbox, and
+    from that section have run: no unticked checkbox, and
     nothing that names the issue as its carrier. This script runs both checks
     and hands over the list (Entscheidung 10 of ww3d/playbook#258). It never closes,
     comments on or edits anything: closing is a role action, not a side effect
@@ -51,12 +51,12 @@
                          Formulas: "carried in", "point in", "getragen in",
                          "carrier:", "Traeger" before the number, and "#N ist
                          der (gueltige) Traeger" / "#N is the carrier" after
-                         it. The English ones come from carrier.md, section
-                         "Carrier Requirement"; the German ones and "carrier:"
+                         it. The English ones come from the controller-mode closing
+                         checks; the German ones and "carrier:"
                          are their counterparts in the org's German prose (task
                          of ww3d/playbook#258, REQ-04). A quotation without a formula does
                          not count. Dated snapshots and spec files (docs/audit/,
-                         audit/, docs/decisions/, docs/handoffs/, docs/tasks/) are no
+                         docs/decisions/, docs/handoffs/, docs/tasks/) are no
                          carriers and are not searched, nor carrier.md itself,
                          which quotes the formulas. Also for a closed issue
                          under -Pr, whose boxes are not counted.
@@ -78,9 +78,8 @@
                          the date and the commit searched.
 
     Before a closable issue stands a rehang-first entry wherever an applied
-    status marker (`[planned #N]`, the old German `[geplant #N]` read until
-    playbook 26.0.0; Entscheidung 9 of ww3d/playbook#258) or a TODO / HACK /
-    FIXME names it: once closed, those would point at a closed carrier. Which
+    status marker (`[planned #N]`; Entscheidung 9 of ww3d/playbook#258) or a
+    TODO / HACK / FIXME names it: once closed, those would point at a closed carrier. Which
     markers are applied is taken from `get-audit-worklist.ps1 -SkipIssue`, the
     sibling script in this directory, not decided a second time here.
 
@@ -181,8 +180,7 @@ $leavesClause = $carrierFormula.LeavesClause
 # Not carriers, and not searched: dated snapshots are truthful to when they
 # were taken (docs.md, section "Correcting a Value"), a spec file is opened
 # again by nobody after the merge (pr.md, section "Task Spec").
-# Root audit/ until playbook 26.0.0, the first MAJOR after the move to docs/audit/.
-$snapshotPrefix = @('docs/audit/', 'audit/', 'docs/decisions/', 'docs/handoffs/', 'docs/tasks/')
+$snapshotPrefix = @('docs/audit/', 'docs/decisions/', 'docs/handoffs/', 'docs/tasks/')
 # The rule text that defines the formulas quotes them with example numbers.
 $formulaConventionFile = @('.agents/rules/carrier.md')
 
@@ -218,6 +216,7 @@ $restItems = Join-Path $PSScriptRoot 'get-rest-items.ps1'
 
 # Native output decoded as UTF-8, whatever the console code page: `& $withUtf8Output { <call> } <arguments>`.
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
+$invokeGh = Join-Path $PSScriptRoot 'invoke-gh.ps1'
 
 # A native git call decoded as UTF-8: under the OEM default of a Windows host
 # `Tr<a-umlaut>ger` arrives as two other characters and no longer matches.
@@ -246,11 +245,11 @@ try {
     if (-not $repoSlug) {
         Push-Location -LiteralPath $rootPath
         try {
-            $repoSlug = "$(& gh api 'repos/{owner}/{repo}' --jq .full_name 2>$null)".Trim()
-            if ($LASTEXITCODE -ne 0 -or -not $repoSlug) {
-                throw "the repository could not be resolved (gh exited $LASTEXITCODE) - pass -Repo owner/name"
+            $resolved = & $invokeGh -Argument 'api', 'repos/{owner}/{repo}', '--jq', '.full_name'
+            $repoSlug = ($resolved.Output -join '').Trim()
+            if ($resolved.ExitCode -ne 0 -or -not $repoSlug) {
+                throw "the repository could not be resolved (gh exited $($resolved.ExitCode): $($resolved.Error)) - pass -Repo owner/name"
             }
-            $global:LASTEXITCODE = 0
         } finally {
             Pop-Location
         }
@@ -284,21 +283,18 @@ try {
         }
 
         # One read per number the PR names - a handful, bounded by the PR, not
-        # by the size of the repository. 2>&1 because "no such issue" and "gh
-        # failed" differ only in what gh prints: HTTP 404 is an answer.
+        # by the size of the repository. The error text tells "no such
+        # issue" from "gh failed": HTTP 404 is an answer.
         foreach ($number in $numbers) {
-            $answer = @(& $withUtf8Output { & gh api "repos/$repoSlug/issues/$number" 2>&1 })
-            $failed = $LASTEXITCODE -ne 0
-            $global:LASTEXITCODE = 0
-            if ($failed) {
-                if (($answer | Out-String) -match 'HTTP 404') {
+            $answer = & $invokeGh -Argument 'api', "repos/$repoSlug/issues/$number"
+            if ($answer.ExitCode -ne 0) {
+                if ($answer.Error -match 'HTTP 404') {
                     $entries.Add((& $newEntry -Source 'skipped' -Issue "#$number" -Note 'no issue with this number'))
                     continue
                 }
-                throw "gh api repos/$repoSlug/issues/$number failed"
+                throw "gh api repos/$repoSlug/issues/$number failed: $($answer.Error)"
             }
-            $item = @($answer | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
-                    Out-String | ConvertFrom-Json | ForEach-Object { $_ })[0]
+            $item = @(($answer.Output -join "`n") | ConvertFrom-Json | ForEach-Object { $_ })[0]
             if (& $isPullRequest $item) {
                 $entries.Add((& $newEntry -Source 'skipped' -Issue "#$number" -Note 'a pull request, not an issue'))
             } else {
@@ -328,8 +324,8 @@ try {
         $counted = & $boxesOf "$($issue.body)"
         $boxes = $counted.Boxes
         $open = $counted.Open
-        # Sub-Issues count like checkboxes (carrier.md, section "Tracking
-        # Issue": past a size guideline they replace them). The summary field
+        # Sub-Issues count like checkboxes (controller-mode skill: past a size
+        # guideline they replace them). The summary field
         # spares the call for the issues that have none - most of them; where
         # the field is missing, the list is read.
         $summary = $issue.PSObject.Properties['sub_issues_summary']
@@ -467,7 +463,7 @@ if (-not $unavailable) {
         $issue = $item.Issue
         $number = [int]$issue.number
         $label = "#$number"
-        # A tracking issue without a point is created on purpose (carrier.md, section "Tracking Issue")
+        # A tracking issue without a point is created on purpose (ccweb-prompt skill)
         # and counts as closable once the carrier checks below pass.
         if ($item.Boxes -eq 0 -and -not $item.Closed -and -not $item.Tracking) {
             $issueEntries.Add((& $newEntry -Source 'issue' -Issue $label -Result 'no-reference' -Title $issue.title))

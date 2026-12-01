@@ -4,48 +4,73 @@
 #
 # Runs as a SECOND SessionStart hook next to the repo-specific session-start.sh
 # (which is consumer-owned and stays untouched — it installs e.g. a per-repo SDK
-# version). It injects the session receipt into the initial context via
-# hookSpecificOutput.additionalContext. SessionStart stdout has gone silently into
-# context since CC 2.1.0, so the receipt is *present* in context, not merely
-# readable. On resume the hook runs again (source:"resume") — that is fine.
+# version). It shows the read receipt to the human as the hook's systemMessage, at every start and
+# after every compaction, so the model writes none; the additionalContext carries only the one line
+# that says so. On resume the hook runs again (source:"resume") — that is fine.
 #
-# The receipt is a template, in this form (.agents/rules/session.md, section "Session Receipt"):
+# The receipt is this block, in this form (.agents/rules/session.md, section "Session Receipt"):
 #
-#   <instruction: give it once per start or compaction, after reading, in a diff fence>
 #   ── Read receipt ──────────────────────────────
 #   Playbook 24.1.0 | Core
 #   + AGENTS.md    24.1.0   1a2b3c4   read           <- loaded by the start (CLAUDE.md imports it)
 #   + CLAUDE.md    (repo)   5d6e7f8   read           <- loaded by the start
-#   - Audit        —        9a8b7c6   not read (state-2026-09-28T1456Z.md)
 #   Rules 0 of 10 read · Skills 7 · Stop hook on
 #   Memory: — (not available in this environment)
+#   pb-hook fehlt — Reparatur: …         <- only where the program is missing or outdated
 #   Newer playbook version: v24.2.0       <- only on a fresh start, where the network answers
 #   ──────────────────────────────────────────────
 #
 # CLAUDE.md, and AGENTS.md where CLAUDE.md holds a line @AGENTS.md, count as read: the start
 # loads them into the context, and this hook writes that into the read record (core.claude,
-# core.agents) for the session - after a compaction too, which injects them again. Any other file that is there
-# stands as "- … not read", and the
-# session turns a line into "+ … read" only for what it read in full; require-receipt.sh checks
-# every green line against the record. A missing AGENTS.md is a sync error, a missing CLAUDE.md is
-# "missing"; "- Audit — — not found" stands where the repo has no audit yet. The
-# Stop hook require-receipt.sh recognises the "Playbook <v> | Core" and the "Memory:" line in one
-# assistant message as the receipt. What an environment cannot
+# core.agents) for the session - after a compaction too, which injects them again. The audit head is
+# no part of the start: the trigger audit reads it (.agents/rules/audit.md). A missing AGENTS.md is
+# a sync error, a missing CLAUDE.md is "missing". A receipt a session writes by hand (no hook) and a
+# line it adds for a rule file it read later are checked by the Stop hook pb-hook stop against
+# the read record. What an environment cannot
 # see is reported as "— (not available in this environment)", never silently dropped.
 #
 # Cost. Under Git Bash every process start costs tens of milliseconds, so a
 # per-file git/awk/grep chain outgrows the 30 s timeout on a repository with
 # many docs (issue ww3d/playbook#275). Hence: one `git
 # hash-object` for the core files, one `jq` for the settings files, bash builtins
-# for everything else, and one bounded `git ls-remote` for the version check.
+# for everything else, one bounded `git ls-remote` for the version check, and for pb-hook a `cmp` and its
+# `--version` (a copy only where it differs).
 #
 # Idempotent, set -euo pipefail, never aborts on a missing file.
 set -euo pipefail
 
 ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
 
+# Reads a whole file into the named variable with the read builtin (no process);
+# empty when the file is missing or unreadable. CR stripped, for CRLF files.
+slurp() { # var, file
+  local _text=""
+  if [ -r "$2" ]; then IFS= read -r -d '' _text < "$2" || true; fi
+  printf -v "$1" '%s' "${_text//$'\r'/}"
+}
+
+# --- pb-hook: this platform's program beside the hooks, once per session -------------
+# A copy that is already the same stays; a missing or outdated one is one line in the receipt, never an abort.
+pb_line=""
+pb_dir="$ROOT/.claude/hooks/bin"
+# shellcheck source=SCRIPTDIR/lib/pb-copy.sh
+if [ -d "$pb_dir" ] && . "${BASH_SOURCE[0]%/*}/lib/pb-copy.sh" 2>/dev/null; then
+  pb_copy_paths "$pb_dir"
+  if [ -f "$pb_source" ] && ! cmp -s "$pb_source" "$pb_copy" 2>/dev/null; then pb_copy_write; fi
+  pb_want=""; slurp pb_want "$pb_dir/VERSION"; pb_want="${pb_want//[[:space:]]/}"
+  if [ ! -f "$pb_copy" ]; then
+    pb_line="pb-hook fehlt"
+  else
+    pb_have="$("$pb_copy" --version 2>/dev/null || true)"
+    pb_re='^pb-hook ([0-9]+\.[0-9]+\.[0-9]+)\+'
+    if [[ $pb_have =~ $pb_re ]]; then pb_have="${BASH_REMATCH[1]}"; else pb_have="ohne Version"; fi
+    [ "$pb_have" = "$pb_want" ] || pb_line="pb-hook ${pb_have} statt ${pb_want:-unbekannt}"
+  fi
+  [ -z "$pb_line" ] || pb_line="${pb_line} — Reparatur: git checkout -- .claude/hooks/bin, dann die Session neu starten"
+fi
+
 # --- a compaction ends every point-of-use read --------------------------------
-# .agents/rules/session.md, section "Pasted Texts and Compaction": after a
+# AGENTS.md, core rule 2: after a
 # compaction every rule read counts as unread, the core files the harness injects
 # again excepted. require-rule-read.sh and
 # record-rule-read.sh remember a read per session in marker files; on source
@@ -59,28 +84,36 @@ session_re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
 source_re='"source"[[:space:]]*:[[:space:]]*"([a-z]+)"'
 src=""
 if [[ $hook_input =~ $source_re ]]; then src="${BASH_REMATCH[1]}"; fi
-gate_dir="${TMPDIR:-/tmp}/claude-rule-gate"
+# No temp folder: the report is still given, only the markers are left out
+# (nothing can be made or read below /dev/null).
+hook_tmp=/dev/null
+# shellcheck source=SCRIPTDIR/lib/tempdir.sh
+if . "${BASH_SOURCE[0]%/*}/lib/tempdir.sh" 2>/dev/null; then hook_tmp=""; hook_tmpdir || hook_tmp=/dev/null; fi
+gate_dir="$hook_tmp/claude-rule-gate"
 session=""
 if [[ $hook_input =~ $session_re ]]; then session="${BASH_REMATCH[1]}"; fi
-if { [ "$src" = compact ] || [ "$src" = clear ]; } && [ -n "$session" ]; then
+compaction_by=main
+# A sub-agent's compaction leaves the main thread's reads standing (lib/compaction.sh).
+# shellcheck source=SCRIPTDIR/lib/compaction.sh
+if [ "$src" = compact ] && [ -n "$session" ] && . "${BASH_SOURCE[0]%/*}/lib/compaction.sh" 2>/dev/null; then
+  tp_re='"transcript_path"[[:space:]]*:[[:space:]]*"([^"]*)"'; model_re='"model"[[:space:]]*:[[:space:]]*"([^"]*)"'
+  tp=""; model=""
+  if [[ $hook_input =~ $tp_re ]]; then tp="${BASH_REMATCH[1]//\\\\//}"; fi
+  if [[ $hook_input =~ $model_re ]]; then model="${BASH_REMATCH[1]}"; fi
+  { [ -d "$gate_dir" ] || mkdir -p "$gate_dir"; } 2>/dev/null && compaction_owner "$session" "$tp" "$model" "$gate_dir"
+fi
+if { [ "$src" = compact ] || [ "$src" = clear ]; } && [ -n "$session" ] && [ "$compaction_by" != helper ]; then
   rm -f "${gate_dir}/${session}-read-"* 2>/dev/null || true
 fi
 # Markers of ended sessions are never read again; a fresh start sweeps the ones a week old.
-# A session resumed after more than a week reads its rules again.
+# A session resumed after more than a week reads its rules again. A lock after a cut and its marker stay, however old:
+# a session resumed later is still locked until it has read its restore file, and its cut is still reported.
 if [ "$src" = startup ] && [ -d "$gate_dir" ]; then
-  find "$gate_dir" -type f -mtime +7 -delete 2>/dev/null || true
+  find "$gate_dir" -type f -mtime +7 ! -name "*-compact-lock" ! -name "*-cut-pending" -delete 2>/dev/null || true
 fi
 
 lines=()
 emit() { lines+=("$1"); }
-
-# Reads a whole file into the named variable with the read builtin (no process);
-# empty when the file is missing or unreadable. CR stripped, for CRLF files.
-slurp() { # var, file
-  local _text=""
-  if [ -r "$2" ]; then IFS= read -r -d '' _text < "$2" || true; fi
-  printf -v "$1" '%s' "${_text//$'\r'/}"
-}
 
 # The Claude Code projects/ directory name for a given path (looks up the memory
 # dir below): every ':', '\', '/', '.' becomes '-'. Sets `slug`.
@@ -90,41 +123,26 @@ slugify() {
 slugify "$ROOT"
 
 # Playbook version: the synced manifest .agents/manifest.json first, read without jq by its
-# "playbookVersion" field (unknown fields are ignored); then the stamp .playbook-version (until
-# playbook 26.0.0, the first MAJOR after the move); fall back to /VERSION so the hook also
+# "playbookVersion" field (unknown fields are ignored); fall back to /VERSION so the hook also
 # reports correctly when run inside the playbook itself.
 VER=""
 manifest=""; slurp manifest "${ROOT}/.agents/manifest.json"
 manifest_re='"playbookVersion"[[:space:]]*:[[:space:]]*"([^"]+)"'
 [[ ! $manifest =~ $manifest_re ]] || VER="${BASH_REMATCH[1]//[[:space:]]/}"
-[ -n "$VER" ] || for f in ".playbook-version" "VERSION"; do
-  if [ -f "${ROOT}/${f}" ]; then
-    IFS= read -r VER < "${ROOT}/${f}" || true
-    VER="${VER//[[:space:]]/}"
-    break
-  fi
-done
+if [ -z "$VER" ] && [ -f "${ROOT}/VERSION" ]; then
+  IFS= read -r VER < "${ROOT}/VERSION" || true
+  VER="${VER//[[:space:]]/}"
+fi
 
 # --- core files: blob SHAs in one git start ------------------------------------
-# AGENTS.md, CLAUDE.md and the newest state audit (docs/audit/state-*.md, the stamp in
-# the name sorts by time; the old name ist-stand-*.md is read until playbook 26.0.0,
-# ww3d/playbook#356, the old place audit/ until playbook 26.0.0, the first MAJOR after the
-# move). The new place comes last, so it wins a tie. A SHA missing or git failing reads "—".
-audit=""; audit_path=""; audit_stamp=""
-shopt -s nullglob
-for f in "${ROOT}"/audit/ist-stand-*.md "${ROOT}"/audit/state-*.md \
-         "${ROOT}"/docs/audit/ist-stand-*.md "${ROOT}"/docs/audit/state-*.md; do
-  n="${f##*/}"; st="${n#ist-stand-}"; st="${st#state-}"
-  if [[ ! "$st" < "$audit_stamp" ]]; then audit="$n"; audit_path="${f:${#ROOT}+1}"; audit_stamp="$st"; fi
-done
-shopt -u nullglob
-
+# AGENTS.md and CLAUDE.md. A SHA missing or git failing reads "—".
 core=(); [ -f "${ROOT}/AGENTS.md" ] && core+=("AGENTS.md"); [ -f "${ROOT}/CLAUDE.md" ] && core+=("CLAUDE.md")
-[ -z "$audit_path" ] || core+=("$audit_path")
 sha_of=()
 if [ "${#core[@]}" -gt 0 ]; then
-  printf -v path_list '%s\n' "${core[@]}"
-  sha_text="$(git -C "$ROOT" hash-object --stdin-paths 2>/dev/null <<< "${path_list%$'\n'}" || true)"
+  # Names as arguments: -C resolves them below the project folder, and the shell converts the
+  # path form for a native git; --stdin-paths reads from the repo top level and converts nothing
+  # (ww3d/playbook#435).
+  sha_text="$(git -C "$ROOT" hash-object -- "${core[@]}" 2>/dev/null || true)"
   while IFS= read -r sha; do
     sha="${sha%$'\r'}"
     [ -z "$sha" ] || sha_of+=("${sha:0:7}")
@@ -139,20 +157,19 @@ sha7() { # path -> global s: the short SHA of a core file, "—" when it has non
   done
 }
 # One receipt line per core file: "+ <name> <version> <sha> read" for a file the start loaded,
-# "- <name> <version> <sha> not read[ (<note>)]" for any other file that is there, and for one that
+# "- <name> <version> <sha> not read" for one that is there but not loaded, and for one that
 # is not "- <name> … <missing>" with the text the caller gives. Columns as in AGENTS.md.
 pad() { # text, width -> global p: text padded to width columns ("—" counted as one), at least one space
   local t="${1//—/-}"
   printf -v p '%s%*s' "$1" $(( $2 > ${#t} ? $2 - ${#t} : 1 )) ''
 }
-core_line() { # name, version, path or "", note, text when missing, loaded by the start (yes/no)
+core_line() { # name, version, path, text when missing, loaded by the start (yes/no), version when missing
   local v="${2:-—}" sha="—" mark="-" state="not read"
-  if [ -n "$3" ] && [ -f "${ROOT}/$3" ]; then
+  if [ -f "${ROOT}/$3" ]; then
     sha7 "$3"; sha="$s"
-    if [ "$6" = yes ]; then mark="+"; state="read"
-    elif [ -n "$4" ]; then state="not read ($4)"; fi
+    if [ "$5" = yes ]; then mark="+"; state="read"; fi
   else
-    v="$7"; state="$5"
+    v="$6"; state="$4"
   fi
   pad "$1" 13; local c1="$p"; pad "$v" 9; local c2="$p"; pad "$sha" 10
   emit "${mark} ${c1}${c2}${p}${state}"
@@ -244,7 +261,9 @@ for f in ${managed_files[@]+"${managed_files[@]}"} "${managed_dir}/managed-setti
 done
 shopt -u nullglob
 
-# One line per file: "invalid", or "ok <registered> <disableAllHooks> <allowManagedHooksOnly>".
+# One line per file: "invalid", or "ok <registered> <disableAllHooks> <allowManagedHooksOnly> <events>".
+# <events> are the events with an entry in the args form of an interpreter, comma-joined, or "-"
+# (ww3d/playbook#710: such an entry looks the interpreter up in the PATH and does not start without it).
 # The texts go in as arguments, not paths: a native jq under Git Bash would see
 # converted paths, and MSYS2_ARG_CONV_EXCL keeps it from touching the JSON.
 # shellcheck disable=SC2016 # a jq program: its $ names are jq variables, not shell ones
@@ -252,8 +271,14 @@ gate_jq='$ARGS.positional[] | (fromjson? // null) as $s
   | if ($s | type) != "object" then "invalid"
     else ["ok",
           ([$s.hooks?.Stop?[]?.hooks?[]? | objects | [.command?, .args?[]?] | map(strings) | join(" ")
-            | select(test("require-receipt\\.sh"))] | length > 0 | tostring),
-          ($s.disableAllHooks | tostring), ($s.allowManagedHooksOnly | tostring)] | join(" ")
+            | if test("/pb-hook(\\.exe)? stop$") then "program" elif test("require-receipt\\.sh") then "script"
+              else empty end] | unique | join("+") | if . == "" then "-" else . end),
+          ($s.disableAllHooks | tostring), ($s.allowManagedHooksOnly | tostring),
+          ([$s.hooks? | objects | to_entries[] | .key as $e
+            | select([.value | arrays | .[] | objects | .hooks?[]? | objects
+                      | select((.args | type) == "array" and ((.command // "") | type) == "string"
+                               and (.command | test("^(bash|sh|node|python3?|pwsh)(\\.exe)?$")))] | length > 0)
+            | $e] | join(",") | if . == "" then "-" else . end)] | join(" ")
     end'
 gate_state="ok"; verdicts=()
 if ! command -v jq >/dev/null 2>&1; then
@@ -266,14 +291,21 @@ elif [ "${#set_texts[@]}" -gt 0 ]; then
   [ "${#verdicts[@]}" -eq "${#set_texts[@]}" ] || gate_state="jqerr"
 fi
 
-found=""; invalid=""; in_managed=false; in_other=false
+found=""; kinds=""; invalid=""; in_managed=false; in_other=false; on_path=""
 disable=""; disable_from=""; managed_only=false; managed_only_set=false
 if [ "$gate_state" = "ok" ]; then
   for i in "${!verdicts[@]}"; do
     l="${set_labels[$i]}"
-    read -r st reg dis mgd <<< "${verdicts[$i]}"
+    read -r st reg dis mgd evs <<< "${verdicts[$i]}"
     if [ "$st" != "ok" ]; then invalid="${invalid:+${invalid}, }${l}"; continue; fi
-    if [ "$reg" = "true" ]; then
+    if [ -n "${evs:-}" ] && [ "$evs" != "-" ]; then
+      IFS=, read -r -a ev_list <<< "$evs"
+      for e in "${ev_list[@]}"; do
+        case ", ${on_path}, " in *", ${l} ${e}, "*) ;; *) on_path="${on_path:+${on_path}, }${l} ${e}" ;; esac
+      done
+    fi
+    if [ "$reg" != "-" ]; then
+      kinds="${kinds}+${reg}"
       case ", ${found}, " in *", ${l}, "*) ;; *) found="${found:+${found}, }${l}" ;; esac
       if [ "$l" = "Managed" ]; then in_managed=true; else in_other=true; fi
     fi
@@ -305,7 +337,15 @@ case "$gate_state" in
     fi
     [ -z "$invalid" ] || gate_parts+=("invalid JSON: ${invalid}") ;;
 esac
-[ -r "${ROOT}/.claude/hooks/require-receipt.sh" ] || gate_parts+=(".claude/hooks/require-receipt.sh missing or unreadable")
+# The file the registration runs: the script where it is registered, else the program's copy for this platform.
+case "$kinds" in
+  *script*) [ -r "${ROOT}/.claude/hooks/require-receipt.sh" ] || gate_parts+=(".claude/hooks/require-receipt.sh missing or unreadable") ;;
+esac
+case "$kinds" in
+  *program*)
+    stop_file=".claude/hooks/bin/pb-hook"; case "${OSTYPE:-}" in msys*|cygwin*) stop_file="${stop_file}.exe" ;; esac
+    [ -r "${ROOT}/${stop_file}" ] || gate_parts+=("${stop_file} missing or unreadable") ;;
+esac
 
 if [ "${#gate_parts[@]}" -eq 0 ]; then
   stop_part="on"
@@ -368,26 +408,24 @@ if [ "$src" = startup ] && [[ $VER =~ $ver_re ]]; then
   done <<< "$tags"
 fi
 
-emit "Session receipt: give the block below once per session start or compaction, never unprompted per turn, \
-inside a \`\`\`diff fence, after reading: turn \"- … not read\" into \"+ … read\" only for a file you read in full; \
-an unread file stays \"- … not read\"; the Stop hook checks every green line against the read record; each rule file read later gets its own line \"+ <file> <version> <sha> read (rule)\"."
 emit "── Read receipt ──────────────────────────────"
 emit "Playbook ${VER:-unknown} | Core"
-core_line AGENTS.md "${VER}" AGENTS.md "" "missing (sync error)" "$loaded_agents" "—"
-core_line CLAUDE.md "(repo)" CLAUDE.md "" "missing" "$loaded_claude" "(repo)"
-core_line Audit "—" "$audit_path" "$audit" "not found" no "—"
+core_line AGENTS.md "${VER}" AGENTS.md "missing (sync error)" "$loaded_agents" "—"
+core_line CLAUDE.md "(repo)" CLAUDE.md "missing" "$loaded_claude" "(repo)"
 emit "Rules ${rules_part} · Skills ${n_skills} · Stop hook ${stop_part}"
+[ -z "$on_path" ] || emit "Hooks on PATH: ${on_path} — they do not start where bash is not on PATH"
 emit "Memory: ${memory_part}"
+[ -z "$pb_line" ] || emit "$pb_line"
 [ -z "$newer" ] || emit "Newer playbook version: ${newer}"
 emit "──────────────────────────────────────────────"
 
-# Assemble the receipt and inject it as SessionStart additionalContext. JSON is
-# built by hand (no jq dependency): the content is fixed text, so only
-# backslash, double-quote and newline need escaping.
+# The block is the systemMessage the human sees; the context gets one line. JSON is built by hand (no
+# jq dependency): the content is fixed text, so only backslash, double-quote and newline need escaping.
 printf -v text '%s\n' "${lines[@]}"
 text="${text%$'\n'}"
 text="${text//\\/\\\\}"
 text="${text//\"/\\\"}"
 text="${text//$'\n'/\\n}"
+context="[hooks ok] The start hook showed the read receipt to the user; write none. A rule file read later gets one line: \\\"+ <file> <version> <sha> read (rule)\\\"."
 
-printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$text"
+printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$text" "$context"

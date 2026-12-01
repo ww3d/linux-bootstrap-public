@@ -1,65 +1,77 @@
 {
-  "playbookVersion": "25.29.0",
+  "playbookVersion": "36.1.0",
   "rules": [
     {
       "trigger": "agents",
       "path": ".agents/rules/agents.md",
       "readBefore": "starting a sub-agent or a session",
-      "budgetTokens": 1100
+      "budgetTokens": 1200
     },
     {
       "trigger": "audit",
       "path": ".agents/rules/audit.md",
       "readBefore": "starting a new slice or design round, running a state audit, or syncing from or diverging from a source",
-      "budgetTokens": 2100
+      "budgetTokens": 3000
     },
     {
       "trigger": "carrier",
       "path": ".agents/rules/carrier.md",
-      "readBefore": "deferring a point, or closing an issue",
+      "readBefore": "deferring a point, or setting a closing keyword",
       "budgetTokens": 4000
     },
     {
       "trigger": "chat",
       "path": ".agents/rules/chat.md",
       "readBefore": "the first answer to the maintainer",
-      "budgetTokens": 1000
+      "budgetTokens": 1320
     },
     {
       "trigger": "code",
       "path": ".agents/rules/code.md",
       "readBefore": "writing code",
-      "budgetTokens": 4300
+      "budgetTokens": 2660
+    },
+    {
+      "trigger": "controller",
+      "path": ".agents/rules/controller.md",
+      "readBefore": "steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request",
+      "budgetTokens": 4400
     },
     {
       "trigger": "docs",
       "path": ".agents/rules/docs.md",
       "readBefore": "touching a doc or a timestamped file",
-      "budgetTokens": 2550
+      "budgetTokens": 1000
     },
     {
       "trigger": "evidence",
       "path": ".agents/rules/evidence.md",
       "readBefore": "claiming something is done, green, or measured",
-      "budgetTokens": 1100
+      "budgetTokens": 470
     },
     {
       "trigger": "pr",
       "path": ".agents/rules/pr.md",
       "readBefore": "opening or maintaining a pull request",
-      "budgetTokens": 11100
+      "budgetTokens": 4300
     },
     {
       "trigger": "review",
       "path": ".agents/rules/review.md",
       "readBefore": "posting a review",
-      "budgetTokens": 1800
+      "budgetTokens": 1700
     },
     {
       "trigger": "session",
       "path": ".agents/rules/session.md",
-      "readBefore": "giving the read receipt by hand, the next action after a compaction, ending or handing over a session, or receiving a pasted text with a version line",
+      "readBefore": "giving the read receipt by hand, or receiving a pasted text with a version line",
       "budgetTokens": 1300
+    },
+    {
+      "trigger": "ui",
+      "path": ".agents/rules/ui.md",
+      "readBefore": "building, changing or reviewing a user interface",
+      "budgetTokens": 2250
     }
   ]
 }

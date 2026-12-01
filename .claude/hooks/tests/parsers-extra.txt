@@ -1,0 +1,64 @@
+# Texts for parity-parsers.sh that the hook sections do not hold, one per line, read with printf %b.
+# stale words of an earlier command
+echo "a b" "c d"; bash -c
+a 'x y' z; sh -c
+x 1 2 3; env -S
+x 1 2 3; env -C
+x 'GH_REPO=o/r' y; $env:GH_REPO =
+x 1 2; $env:GH_REPO=
+# repo values and folders
+GH_REPO=a/b; GH_REPO=c/d; GH_REPO=A/B; gh x
+GH_REPO=; GH_REPO=e/f; gh x
+(GH_REPO=O/R; true); GH_REPO=o/r; gh x; (GH_REPO=O/R; gh y); gh z
+cd /a && cd b/ && (cd c; gh x) && gh y
+# programs that run words
+find . -exec find . -exec gh api x \\; \\;
+flock /tmp/a flock /tmp/b flock -w 1 /tmp/c gh api x
+bash -c '"$0" "$@"' gh api x
+sh -c 'echo "$*"' a b c
+bash --command='gh api x' y
+env -S 'bash -c "gh api x"' z
+# brackets, escapes and unclosed forms
+echo `echo \\`gh api x\\``
+echo "`echo "$(gh api x)"`"
+echo ${x:-${y}
+echo ${x
+echo "a
+echo 'a
+echo a\\
+echo "a\\
+echo $
+echo <
+{ a; } ; {b}; }c
+x}\001y
+dotnet test &\001dotnet build &
+dotnet test &\001
+\001
+# line ends, tabs and bytes outside ASCII
+gh api x \\\r\n -f a=1\r\ngh y
+cat <<EOF\r\n$(gh x)\r\nEOF\r\n
+cat <<-EOF\n\tx $(a) `b`\n\tEOF\ngh y
+cat <<-\nx\n-\n
+cat <<- 'E F'\nx\nE\n
+cat <<A <<B\n1\nA\n2\nB\n
+cat <<\\EOF > f\n$(gh x)\nEOF
+cat <<<x\ngh y
+cat <<"EOF"\nx
+cat \\\n<<EOF\ny\nEOF
+cat <<EOF | sh\ngh api x\nEOF
+x=1 y=$(z) /usr/bin/cat<<EOF\n$(a (b) c) $ `d\nEOF
+echo "x <<EOF $(pwd)\ny)" <<E\nE
+echo hi # <<EOF\ngh y
+$t = @'\nx\n'@\ngh y
+$t = @"\n a $(gh x) b\n"@ ; @' \r\n'@
+$t = @"\nunclosed
+$t = @'\nx\n'@\ndotnet test &
+gh pr comment 5 -b \xc3\xa4\xc2\xa0\xc3\x9c review
+cat <<\xc3\xa4\n$(\xc3\xa0 x)\n\xc3\xa4\n
+\xc3\xa0/cat <<EOF\n$(x)\nEOF
+REVIEW; gh api reviewreview 'Review'
+sleep 1 & rc run x & (rc  run) & rcx run & a.rc run &
+bash <<EOF\ndotnet test &\nEOF
+cat x.sh <<EOF\ndotnet test &\nEOF
+pwsh -c <<EOF\ndotnet test &\nEOF
+GH_REPO=e/f; GH_REPO=; gh x

@@ -7,23 +7,22 @@
 # read-confirm.sh deletes the session's read markers, and hooks of one event run in no fixed
 # order, so restore-compact-state.sh cannot count on finding them. This hook copies them:
 #
-#   ${TMPDIR:-/tmp}/claude-rule-gate/<session>-compact-rules
+#   <the temp folder>/claude-rule-gate/<session>-compact-rules
 #     lines=<n>          the transcript's line count now, where the part before this compaction ends
 #     <path>             one line per file read in full, relative to the project root; a skill
 #                        reference no file matches keeps its marker name, so no read drops silently
-#
-#   ${TMPDIR:-/tmp}/claude-rule-gate/<session>-cross-check-mark
-#     <n> pre            where the cross-check before this compaction ran to and its result was read
 #
 # The name does not start with "<session>-read-", so read-confirm.sh leaves it; the restore uses it
 # once and removes it, the weekly sweep of that folder any left over. It is a copy for
 # restore-compact-state.sh, no carrier. A sub-agent's
 # reads are left out: its context is not the one being compacted.
 #
-# Fail-open: bash builtins plus wc and sed; no jq. Whatever goes wrong, the hook writes what it can
-# and exits 0 - a compaction never waits on it, the gate at the end aside (off from the factory, exit 2).
+# A sub-agent's compaction (lib/compaction.sh) writes nothing and says nothing.
 #
-# Stdin:  the PreCompact event JSON. Stdout: nothing; stderr: the gate's reason when it blocks.
+# Fail-open: bash builtins plus wc and sed, jq only in lib/compaction.sh. Whatever goes wrong, the hook writes
+# what it can and exits 0 - a compaction never waits on it.
+#
+# Stdin:  the PreCompact event JSON. Stdout: the instruction for the summary (end of file).
 set -uo pipefail
 
 # shellcheck source=SCRIPTDIR/lib/stdin.sh
@@ -57,20 +56,14 @@ root="${CLAUDE_PROJECT_DIR:-}"
 if [ -z "$root" ]; then field cwd; root="${val//\\\\//}"; fi
 root="${root%/}"
 
-gate_dir="${TMPDIR:-/tmp}/claude-rule-gate"
+# shellcheck source=SCRIPTDIR/lib/tempdir.sh
+. "${BASH_SOURCE[0]%/*}/lib/tempdir.sh" 2>/dev/null && hook_tmpdir || exit 0
+gate_dir="$hook_tmp/claude-rule-gate"
 { [ -d "$gate_dir" ] || mkdir -p "$gate_dir"; } 2>/dev/null || exit 0
-
-rm -f "${gate_dir}/${session}-remind-sent" "${gate_dir}/${session}-remind-state" 2>/dev/null || true
-
-# The cross-check before the compaction (remind-before-compact.sh) counts once its result was read in full:
-# the mark "<n> pre" lets the cross-check after the compaction start at <n>. Unread, the mark stays as it was.
-pre="${gate_dir}/${session}-cross-check-pre"
-if [ -r "$pre" ]; then
-  n=""; read -r n < "$pre" || true
-  if [[ $n =~ ^[0-9]+$ ]] && [ -e "${gate_dir}/${session}-read-main-compact.crosscheck-pre-$n" ]; then
-    printf '%s pre\n' "$n" > "${gate_dir}/${session}-cross-check-mark" 2>/dev/null || true
-  fi
-  rm -f "$pre" 2>/dev/null
+# shellcheck source=SCRIPTDIR/lib/compaction.sh
+if . "${BASH_SOURCE[0]%/*}/lib/compaction.sh" 2>/dev/null; then
+  field model; compaction_owner "$session" "$transcript" "$val" "$gate_dir"
+  [ "$compaction_by" != helper ] || exit 0
 fi
 
 lines=0
@@ -83,17 +76,12 @@ fi
 # A marker name back to its file; a skill reference is ambiguous at the hyphen between skill and
 # file name, so the split that names an existing file wins.
 resolve() { # marker name -> global rel ("" when none)
-  local name="$1" rest skill f i s
+  local name="$1" rest skill f i
   rel=""
   case "$name" in
     core.agents) rel="AGENTS.md" ;;
     core.claude) rel="CLAUDE.md" ;;
-    core.audit.*)
-      s="${name#core.audit.}"
-      for f in "docs/audit/state-$s.md" "docs/audit/ist-stand-$s.md" "audit/state-$s.md" "audit/ist-stand-$s.md"; do
-        if [ -e "$root/$f" ]; then rel="$f"; return; fi
-      done
-      rel="docs/audit/state-$s.md" ;;
+    core.audit.*) rel="docs/audit/state-${name#core.audit.}.md" ;;
     local-*) rel=".agents/rules/local/${name#local-}.md" ;;
     skill-*)
       rest="${name#skill-}"
@@ -120,23 +108,44 @@ done
 
 printf '%s\n' "$out" | mask > "${gate_dir}/${session}-compact-rules" 2>/dev/null || true
 
-# The gate, last, so that a compaction it fails to hold back still found the read list saved: behind
-# PLAYBOOK_COMPACT_GATE=on (off from the factory) the first automatic compaction of a run is blocked, so
-# that the cross-check and the carriers come first; the next one goes through, and a manual one ends the
-# run like any other. remind-before-compact.sh tells the model on its next tool call. Whether a blocked
-# compaction lets the session run on is not measured yet (the runbook in the playbook names the measurement).
-gate_mark="${gate_dir}/${session}-compact-gate"
-gate_blocked="${gate_dir}/${session}-gate-blocked"
-field trigger
-if [ "${PLAYBOOK_COMPACT_GATE:-}" = on ] && [ "$val" = auto ] && [ ! -e "$gate_mark" ]; then
-  if : > "$gate_mark" 2>/dev/null; then
-    if : > "$gate_blocked" 2>/dev/null; then
-      echo "Verdichtung einmal abgefangen: zuerst der Gegenabgleich der letzten Saetze des Menschen und eigener Zusagen gegen ihre Traeger (.claude/skills/chat-handoff/reference/cross-check.md), dann fehlende Stellen am Traeger nachziehen. Die naechste Verdichtung geht durch." >&2
-      exit 2
-    fi
-    rm -f "$gate_mark" 2>/dev/null || true
-  fi
-else
-  rm -f "$gate_mark" "$gate_blocked" 2>/dev/null || true
+# The compaction ends the reminder's run.
+rm -f "${gate_dir}/${session}-remind-sent" "${gate_dir}/${session}-remind-mark" "${gate_dir}/${session}-remind-state" \
+  "${gate_dir}/${session}-remind-pend" 2>/dev/null || true
+
+# The instruction for the summary (ww3d/playbook#487, #727): stdout of a PreCompact hook with exit 0 is added to the
+# summary's instructions, up to 10,000 characters a hook. It names the last save (session-state.sh save) and every
+# open entry with a duty by its key and the first 80 characters of its text, newest first, and the number of own
+# sentences.
+state_json="$root/.agent/state/$session.json"; state_list="$root/.agent/state/$session-save.md"
+check="keine Sicherung (session-state.sh save) in dieser Session"
+if [ -r "$state_json" ]; then
+  body="$(<"$state_json")"
+  re='"checkLine"[[:space:]]*:[[:space:]]*"([^"]*)"'
+  [[ $body =~ $re ]] && check="${BASH_REMATCH[1]}"
 fi
+cut_view=""
+# shellcheck source=SCRIPTDIR/lib/ticks.sh
+if command -v jq >/dev/null 2>&1 && . "${BASH_SOURCE[0]%/*}/lib/ticks.sh" 2>/dev/null; then
+  cut_view="$(CLAUDE_PROJECT_DIR="$root" cutlist_latest "$session")"
+fi
+say="Anweisung fuer die Zusammenfassung: Behalte woertlich jede offene Frage an den Menschen und jeden offenen Eintrag ohne Traeger (die offenen Kaesten unten); eigene Saetze tragen keine Pflicht und stehen dort nur als Zahl. Nenne die Check-Zeile der letzten Sicherung: $check. Nenne den aktuellen Schritt. Nenne den Aufruf fuer das naechste SICHERN woertlich: bash .claude/hooks/session-state.sh save --transcript '$transcript' --session $session. Dateien: Zustand $state_json, Arbeitsliste $state_list${cut_view:+, Liste des letzten Schnitts $cut_view}."
+if [ -n "$cut_view" ]; then
+  # The entries with a duty, each key once, newest first, as ticks.sh count and pending read them; own sentences as
+  # their number only (ww3d/playbook#750, decision 4).
+  ledger="$(CLAUDE_PROJECT_DIR="$root" ticks_ledger "$session" 2>/dev/null)" || ledger='{}'
+  left=0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if [ "$left" -gt 0 ] || [ $((${#say} + ${#line} + 60)) -ge 9800 ]; then left=$((left + 1)); continue; fi
+    say="$say"$'\n'"$line"
+  done <<< "$(jq -r '[.[] | select(.state == "open" and (.own | not))] | sort_by((.at // ""), (.id | ltrimstr("K") | tonumber? // 0))
+    | reverse[] | "- \(.key) \(.text | .[0:80])"' <<< "$ledger" 2>/dev/null | tr -d '\r')"
+  [ "$left" -eq 0 ] || say="$say"$'\n'"(weitere $left offene Kaesten: bash .claude/hooks/ticks.sh pending)"
+  own="$(jq '[.[] | select(.state == "open" and .own)] | length' <<< "$ledger" 2>/dev/null | tr -d '\r')"
+  [ "${own:-0}" = 0 ] || say="$say"$'\n'"($own eigene Saetze offen, ohne Pflicht: bash .claude/hooks/ticks.sh pending --own)"
+fi
+printf '%s\n' "$say" | mask
+# The last step, after the instruction is out: restore-compact-state.sh misses this line where the hook broke off
+# before it (ww3d/playbook#672, decision 5).
+printf 'instructed=1\n' >> "${gate_dir}/${session}-compact-rules" 2>/dev/null || true
 exit 0

@@ -12,9 +12,9 @@
 #   allow an ending by number whose every target is the session's own - a descendant of its Claude Code process -
 #         or no longer exists (ww3d/playbook#511), and, silently, anything else without an ending
 #         (`kill -l`, `kill -0 1234`, every command without a verb).
-#   allow once an ending by number whose every foreign target holds a grant the orchestrator wrote with
-#         lib/grant-kill.sh for this session and that process start, unexpired; each grant used is renamed to
-#         used/ before the command passes, and a line goes to the journal (ww3d/playbook#516).
+#   allow an ending by number whose every foreign target holds a grant the orchestrator wrote with
+#         lib/grant-kill.sh for this session and that process start, unexpired; the grant stays until its expiry or
+#         until its process is gone, then moves to used/, and each pass is a journal line (ww3d/playbook#516, #531).
 #   deny  every other ending by process number, one or several in the call (`kill 1234`, `kill 1 2`,
 #         `Stop-Process -Id 1,2`, `taskkill /PID 1 /PID 2`, `kill 1; kill 2`, a CIM/WMI filter
 #         on one process id) - the reason names each number, sends the question to the session's owner and
@@ -22,6 +22,13 @@
 #         an ending verb whose target the hook cannot read (a variable, an expression, an encoded command it
 #         cannot decode, `.Kill()` in code). The session's process and its ancestors never pass; where the
 #         process tree cannot be read, nothing by number passes.
+#   web   In a web session (CLAUDE_CODE_REMOTE=true) every process of the container belongs to the session and no
+#         foreign session runs there, so the orchestrator's grant, which lives on the local machine, could never
+#         reach it (ww3d/playbook#712; the precedent is guard-shared-tmp.sh, silent in web sessions). Every ending
+#         passes - by number, broad, by name, by filter, with a target the hook cannot read - except an ending by
+#         number of the session's own Claude Code process or one of its ancestors, which stays denied (it would end
+#         the session); a name or a filter that happens to match them is not checked. Where the process tree cannot
+#         be read, nothing by number passes in a web session either. Locally nothing changes.
 #   deny  broad ending: by name, one or several (`pkill x`, `taskkill /IM x.exe`,
 #         `Stop-Process -Name x`), by pattern or filter (`pkill -f x`, `killall 'a*'`, `/IM *`,
 #         `taskkill /FI`, a CIM/WMI filter on a name or command line), `kill 0` / `kill -1` / a
@@ -45,10 +52,11 @@
 #
 # Fail-open like the other hooks: no jq, an unparsable payload or an empty command all exit 0.
 #
-# Cost. Registered for Bash and PowerShell, so it starts on every shell call. The payload is
-# read with `cat` through lib/stdin.sh, one process start, where a byte-by-byte `read` costs about
-# 4.5 ms per KB and `$(</dev/stdin)` fails under Git Bash on Windows (ww3d/playbook#488). Step 1 then decides on the raw payload with bash builtins alone and exits for a
-# call that holds no verb; only a call that might end a process pays for the jq start.
+# Cost. Started by `pb-hook pre-tool` for the Bash and PowerShell calls its fast path cannot rule
+# out. lib/stdin.sh reads the first 4 KB of the payload with the builtin and starts `cat` only for a longer
+# one: a byte-by-byte `read` costs about 4.5 ms per KB, and `$(</dev/stdin)` fails under Git Bash on Windows
+# (ww3d/playbook#488). Step 1 then decides on the raw payload with bash builtins alone and exits for
+# a call that holds no verb; only a call that might end a process pays for the jq start.
 #
 # Stdin:  the PreToolUse event JSON ({ tool_name, tool_input.command, ... }).
 # Stdout: only when blocking - hookSpecificOutput with permissionDecision.
@@ -63,6 +71,8 @@ if [ -n "${GUARD_KILL_TRACE:-}" ]; then
   trap '{ printf "runs=%s chars=%s\n" "$trace_runs" "$trace_chars" >"$GUARD_KILL_TRACE"; } 2>/dev/null || :' EXIT
 fi
 
+# shellcheck source=SCRIPTDIR/lib/pb-copy.sh
+if . "${BASH_SOURCE[0]%/*}/lib/pb-copy.sh" 2>/dev/null; then pb_copy_if_missing || true; fi
 # shellcheck source=SCRIPTDIR/lib/stdin.sh
 . "${BASH_SOURCE[0]%/*}/lib/stdin.sh" 2>/dev/null || read_hook_payload() { hook_input=""; [ -t 0 ] || hook_input="$(cat)" || true; }
 read_hook_payload
@@ -71,6 +81,36 @@ input="$hook_input"
 tool_re='"tool_name"[[:space:]]*:[[:space:]]*"(Bash|PowerShell)"'
 [[ $input =~ $tool_re ]] || exit 0
 tool="${BASH_REMATCH[1]}"
+
+# --- step 0: a build or test run cut off with `&` (ww3d/playbook#652) --------
+# `rc run`, build.ps1, test.ps1, `dotnet build` and `dotnet test` end with the session or the container when
+# a background `&` cuts them off (`x &`, `( x; y ) &`, `x & wait`, `{ x; } &`): the run and its result are
+# lost. The tool's `run_in_background` keeps it and notifies. Deny with that way out; every other `&` (`a && b`,
+# `2>&1`, `&>`, a `&` inside quotes, a `&` after other commands) passes. Switch PLAYBOOK_BG_RUN_GUARD=off. Raw
+# payload first (builtins only), jq and awk only for a hit; no jq, no awk, no answer or any doubt: the call passes.
+if [ "${PLAYBOOK_BG_RUN_GUARD:-on}" != off ] && [[ $input == *'&'* ]]; then
+  shopt -s nocasematch
+  bg_hint_re='rc[[:space:]]+run|build\.ps1|test\.ps1|dotnet[[:space:]]+(build|test)'
+  if [[ $input =~ $bg_hint_re ]] && command -v jq >/dev/null 2>&1; then
+    bg_cmd="$(jq -j '.tool_input.command // ""' <<<"$input" 2>/dev/null || true)"
+    # lib/bg-run.awk reads the text: here-document bodies and comments are data (a body read by a shell stays
+    # code), a `&` cuts off the unit before it, a group included. No awk or no answer: the call passes.
+    if command -v awk >/dev/null 2>&1; then
+      bg_tmo=()
+      if command -v timeout >/dev/null 2>&1; then bg_tmo=(timeout 10); fi
+      bg_hit="$(printf '%s' "$bg_cmd" | LC_ALL=C "${bg_tmo[@]}" awk -f "${BASH_SOURCE[0]%/*}/lib/bg-run.awk" 2>/dev/null)" || bg_hit=""
+    else
+      bg_hit=""
+    fi
+    if [ "$bg_hit" = HIT ]; then
+      shopt -u nocasematch
+      jq -cn '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+        permissionDecisionReason: "A build or test run (rc run, build.ps1, test.ps1, dotnet build/test) cut off with & ends with the session or the container: the run and its result are lost. Start it with the tool'"'"'s run_in_background parameter (Bash and PowerShell) and wait for its notification; a web session does not rest meanwhile but reads the log in short foreground calls until the run ends (ww3d/playbook#652)."}}' || true
+      exit 0
+    fi
+  fi
+  shopt -u nocasematch
+fi
 
 # --- step 1: can this payload hold a verb at all? ---------------------------
 # Raw JSON, case-insensitive. A false positive costs the jq start, a false negative
@@ -117,122 +157,10 @@ fi
 # a command position.
 t="${cmd,,}"
 
-# Text the shell does not run (ww3d/playbook#511). A here-document's body is data for its command: a quoted one
-# (`<<'EOF'`) is dropped, an unquoted one keeps only its command substitutions. Where a command outside the
-# bodies is not on the list below (`bash <<EOF`, `cat <<EOF | sh`), every body is code and stays; a delimiter that
-# never comes leaves the text as it is.
-# shellcheck disable=SC2016 # `$(` is searched for as text
-subst_only() { # text -> global sub_out: what lies outside $(...) and backticks blanked, each substitution a statement
-  local rest="$1" out="" pre s c i depth
-  local blank='[[:space:];|&(){}"'"'"']'
-  while :; do
-    pre="${rest%%[\$\`]*}"
-    if [ "$pre" = "$rest" ]; then out+="${rest//$blank/_}"; break; fi
-    out+="${pre//$blank/_}"; rest="${rest:${#pre}}"
-    if [ "${rest:0:1}" = '`' ]; then
-      s="${rest:1}"; pre="${s%%\`*}"
-      if [ "$pre" = "$s" ]; then out+="$rest"; break; fi
-      out+=" ; ${pre} ; "; rest="${s:${#pre}+1}"
-    elif [ "${rest:0:2}" = '$(' ]; then
-      # The closing bracket is found by jumping from bracket to bracket, not character by character.
-      depth=1; i=2; s="${rest:2}"
-      while [ "$depth" -gt 0 ]; do
-        pre="${s%%[()]*}"; [ "$pre" != "$s" ] || break
-        c="${s:${#pre}:1}"; s="${s:${#pre}+1}"; i=$((i + ${#pre} + 1))
-        if [ "$c" = '(' ]; then depth=$((depth + 1)); else depth=$((depth - 1)); fi
-      done
-      if [ "$depth" -gt 0 ]; then out+="$rest"; break; fi
-      out+=" ; ${rest:2:i-3} ; "; rest="${rest:i}"
-    else
-      out+='$'; rest="${rest:1}"
-    fi
-  done
-  sub_out="$out"
-}
-# A body stays text only where every command outside the bodies is one of a fixed list that takes it as data or
-# never reads it (ww3d/playbook#511, decision 6511373160): any other word at a command position - a variable, a
-# substitution, a wrapper, an unlisted name with `<` or `>` stuck to it - may run a body, so all of them stay code.
-listed_re='^[[:space:]]*([a-z_][a-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(cat|tee|echo|printf|git|gh|jq|true|cd|pushd|popd|mkdir|ls|pwd|touch|cp|mv|test|\[)([[:space:]<>]|$)'
-only_listed() { # text outside the bodies -> 0 when every command in it is a listed one
-  local s="${1//\\$'\r\n'/ }" out="" pre q span seg
-  s="${s//\\$'\n'/ }"
-  # An escaped character is no quote; a quoted span holds no command, a double-quoted one only its substitutions.
-  s="${s//\\?/_}"
-  while :; do
-    pre="${s%%[\"\']*}"
-    if [ "$pre" = "$s" ]; then out+="$s"; break; fi
-    out+="$pre"; q="${s:${#pre}:1}"; s="${s:${#pre}+1}"
-    span="${s%%"$q"*}"
-    if [ "$span" = "$s" ]; then out+="${q}${s}"; break; fi
-    if [ "$q" = '"' ] && [[ $span == *[\$\`]* ]]; then out+=" ${span} "; else out+=_; fi
-    s="${s:${#span}+1}"
-  done
-  # A redirection (`2>&1`, `&>f`) and `${x}` are no separators; every other one starts a command.
-  out="${out//>&/>_}"; out="${out//<&/<_}"; out="${out//&>/_>}"; out="${out//\$\{/\$_}"
-  out="${out//\$(/$'\n'}"; out="${out//[;|&(){\}\`]/$'\n'}"
-  while IFS= read -r seg; do
-    seg="${seg%$'\r'}"
-    [[ $seg == *[![:space:]]* ]] || continue
-    [[ $seg =~ $listed_re ]] || return 1
-  done <<<"$out"
-}
-strip_heredocs() { # text -> global hd_out
-  hd_out="$1"
-  [[ $1 == *'<<'* ]] || return 0
-  local -a lines dash quoted delim
-  local line out="" outside="" rest body cmp j k=0 n found
-  local op_re='(^|[^<])<{2}(-?)[[:space:]]*(\\?)(["'"'"']?)([^][:space:];|&<>()"'"'"'\\]+)(["'"'"']?)'
-  mapfile -t lines <<<"$1"
-  n=${#lines[@]}
-  while [ "$k" -lt "$n" ]; do
-    line="${lines[k]}"; k=$((k + 1))
-    out+="${line}"$'\n'; outside+="${line}"$'\n'
-    # A trailing backslash continues the command: the bodies start only after its last line.
-    while [[ ${line%$'\r'} == *\\ ]] && [ "$k" -lt "$n" ]; do
-      line="${line%$'\r'}"; line="${line%\\} ${lines[k]}"
-      out+="${lines[k]}"$'\n'; outside+="${lines[k]}"$'\n'; k=$((k + 1))
-    done
-    rest="$line"; dash=(); quoted=(); delim=()
-    while [[ $rest =~ $op_re ]]; do
-      dash+=("${BASH_REMATCH[2]}"); delim+=("${BASH_REMATCH[5]}")
-      if [ -n "${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[6]}" ]; then quoted+=(1); else quoted+=(0); fi
-      rest="${rest#*"${BASH_REMATCH[0]}"}"
-    done
-    [ "${#delim[@]}" -gt 0 ] || continue
-    for ((j = 0; j < ${#delim[@]}; j++)); do
-      body=""; found=0
-      while [ "$k" -lt "$n" ]; do
-        line="${lines[k]}"; k=$((k + 1))
-        cmp="${line%$'\r'}"
-        if [ -n "${dash[j]}" ]; then cmp="${cmp#"${cmp%%[!$'\t']*}"}"; fi
-        if [ "$cmp" = "${delim[j]}" ]; then found=1; break; fi
-        body+="${line}"$'\n'
-      done
-      [ "$found" = 1 ] || return 0
-      if [ "${quoted[j]}" = 1 ]; then out+=$'\n'
-      else subst_only "$body"; out+="${sub_out}"$'\n'; fi
-    done
-  done
-  # A command outside the bodies that is not on the list may run one of them, however the lines are joined.
-  only_listed "$outside" || return 0
-  hd_out="${out%$'\n'}"
-}
-# A PowerShell here-string: `@'...'@` is data, `@"..."@` keeps only its subexpressions. Unterminated: left as it is.
-strip_herestrings() { # text -> global hd_out
-  local rest="$1" out="" pre q body span
-  local open_re=$'@(["\'])[ \t]*\r?\n'
-  while [[ $rest =~ $open_re ]]; do
-    q="${BASH_REMATCH[1]}"
-    pre="${rest%%"${BASH_REMATCH[0]}"*}"
-    body=$'\n'"${rest:${#pre}+${#BASH_REMATCH[0]}}"
-    span="${body%%$'\n'"${q}@"*}"
-    if [ "$span" = "$body" ]; then break; fi
-    out+="$pre"
-    if [ "$q" = "'" ]; then out+="''"; else subst_only "$span"; out+=" ${sub_out} "; fi
-    rest="${body:${#span}+3}"
-  done
-  hd_out="${out}${rest}"
-}
+# Text the shell does not run: the heredoc recognition lives in lib/heredoc.sh. Where it cannot be loaded, no body
+# is stripped and every quoted span keeps its words (a false block rather than a missed kill).
+# shellcheck source=SCRIPTDIR/lib/heredoc.sh
+. "${BASH_SOURCE[0]%/*}/lib/heredoc.sh" 2>/dev/null || { strip_heredocs() { hd_out="$1"; }; strip_herestrings() { hd_out="$1"; }; subst_only() { sub_out="$1"; }; }
 if [ "$tool" = Bash ]; then strip_heredocs "$t"; else strip_herestrings "$t"; fi
 t="$hd_out"
 # A backslash-escaped double quote (`powershell -Command "... \"x\" ..."`) does not close a span: it is set
@@ -422,6 +350,12 @@ classify_stop_process() { # verb pipeline args
       -id:*) val="${tk#*:}" ;;
       -name:*|-processname:*) kind=name; val="${tk#*:}" ;;
       -inputobject|-in|-inputobject:*) ask_var "${verb} of an object the guard cannot read"; return ;;
+      -*:*) ;;                     # `-ErrorAction:Stop` carries its value
+      # The common value parameters consume their value (`-ErrorAction Stop`), by alias or by any prefix PowerShell
+      # reads as theirs (`-ErrorAct`).
+      -errora*|-ea|-warninga*|-wa|-informationa*|-infa|-pr*|-errorv*|-ev|-warningv*|-wv|\
+      -informationv*|-iv|-outv*|-ov|-outb*|-ob|-pi*|-pv)
+        i=$((i + 1)) ;;
       -*) ;;                       # -Force, -PassThru, -WhatIf, -Confirm...
       *) val="$tk" ;;              # positional: the Id
     esac
@@ -441,7 +375,8 @@ classify_stop_process() { # verb pipeline args
         for v in "${parts[@]}"; do
           # shellcheck disable=SC2016 # `$` is matched as text
           if [[ $v == '$'* ]]; then ask_var "${verb} of a target held in a variable (${v})"
-          else named+=("${verb} ${v}"); fi
+          elif [[ $v =~ ^[0-9]+$ ]]; then named+=("${verb} ${v}")
+          else asks+=("${verb} without a readable target (${v})"); fi
         done
       fi
     fi
@@ -643,8 +578,12 @@ fi
 # no longer exists ends nothing foreign and needs no yes (ww3d/playbook#511). Only a call that would be denied pays for
 # the walk. GUARD_KILL_ROOT_PID is the tests' hook: the session's process, or `none` for no walk.
 tree_root="${GUARD_KILL_ROOT_PID:-}"
+# Web session (ww3d/playbook#712): the container holds only this session's processes. Besides own, gone and
+# foreign:<start> the verdict locked marks the session's Claude process and its ancestors.
+web=0 web_arg=()
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then web=1; web_arg=(-Web); fi
 linux_verdicts() { # pid... -> global verdicts; 1 when the tree cannot be read
-  local root="$tree_root" p cur start args i v
+  local root="$tree_root" p cur start args i v locked=" "
   linux_stat $$ || return 1
   if [ -z "$root" ]; then
     cur=$$
@@ -659,8 +598,19 @@ linux_verdicts() { # pid... -> global verdicts; 1 when the tree cannot be read
     [ -n "$root" ] || return 1
   fi
   linux_stat "$root" || return 1
+  if [ "$web" = 1 ]; then
+    locked=" $root "; start="$ls_start"
+    for ((i = 0; i < 64; i++)); do
+      [ "$ls_ppid" -gt 0 ] || break
+      cur="$ls_ppid"
+      linux_stat "$cur" || break
+      [ "$ls_start" -le "$start" ] || break
+      locked+="$cur "; start="$ls_start"
+    done
+  fi
   for p in "$@"; do
     if ! linux_stat "$p"; then verdicts+=(gone); continue; fi
+    if [[ $locked == *" $p "* ]]; then verdicts+=(locked); continue; fi
     v="foreign:$ls_start"; cur="$p"; start="$ls_start"
     if [ "$p" != "$root" ]; then
       for ((i = 0; i < 64; i++)); do
@@ -690,7 +640,7 @@ tree_verdicts() { # pid... -> global verdicts (own, gone or foreign:<start> per 
     command -v cygpath >/dev/null 2>&1 && command -v "$ps" >/dev/null 2>&1 || return 1
     out="$("$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
       -File "$(cygpath -w "${BASH_SOURCE[0]%/*}/lib/own-tree.ps1")" -Self "$self" -Target "$*" \
-      ${jump:+-Jump "$jump"} ${tree_root:+-Root "$tree_root"} 2>/dev/null)" || return 1
+      ${jump:+-Jump "$jump"} ${tree_root:+-Root "$tree_root"} ${web_arg[@]+"${web_arg[@]}"} 2>/dev/null)" || return 1
     out="${out//$'\r'/}"; read -ra verdicts <<<"${out//$'\n'/ }"
   elif [ -r "/proc/$$/stat" ]; then
     linux_verdicts "$@" || return 1
@@ -701,7 +651,7 @@ tree_verdicts() { # pid... -> global verdicts (own, gone or foreign:<start> per 
 }
 
 # --- step 4: the verdict ------------------------------------------------------
-# A foreign target passes once with a grant of the orchestrator (ww3d/playbook#516): grant-kill.sh writes
+# A foreign target passes with a grant of the orchestrator (ww3d/playbook#516, #531): grant-kill.sh writes
 # grants/<pid>-<start>-<session>.json, bound to the process start and the asking session, with an expiry.
 # GUARD_KILL_DIR and GUARD_KILL_NOW are the tests' hooks: the grant folder and the clock (Unix seconds).
 grant_dir="${GUARD_KILL_DIR:-$HOME/.claude/guard-kill}"
@@ -715,8 +665,22 @@ journal() { # jq filter, jq args... -> one line appended to the journal
   local filter="$1"; shift
   if mkdir -p "$grant_dir" 2>/dev/null; then jq -cn "$@" "$filter" >>"$grant_dir/journal.jsonl" 2>/dev/null || true; fi
 }
-use_grants() { # exits 0 when every foreign target holds a valid grant for this session; else fills grant_why
-  local now="${GUARD_KILL_NOW:-$EPOCHSECONDS}" i p s f g exp why files=() others=()
+grant_now="${GUARD_KILL_NOW:-$EPOCHSECONDS}"
+retire() { # grant file, why (expired|gone): moves it to used/, with one journal line
+  local name="${1##*/}" rest g
+  rest="${name%.json}"; rest="${rest#*-}"; g="$grant_dir/used/${name%.json}.$2-$grant_now.json"
+  mkdir -p "$grant_dir/used" 2>/dev/null && mv "$1" "$g" 2>/dev/null || return 0
+  # shellcheck disable=SC2016 # a jq filter
+  journal '{time: $t, action: "expire", pid: $p, start: $s, session: $sid, why: $w}' --argjson t "$grant_now" \
+    --arg p "${name%%-*}" --arg s "${rest%%-*}" --arg sid "${rest#*-}" --arg w "$2"
+}
+retire_gone() { # pid: no process runs under it, so every grant for it is spent
+  local g
+  set +f; for g in "$grant_dir/grants/$1-"*.json; do [ ! -e "$g" ] || retire "$g" gone; done; set -f
+}
+granted=()
+use_grants() { # pids with a valid grant of this session go to granted; the others' reasons to grant_why
+  local i p s f g exp why others=()
   session_id
   [ -n "$sid" ] || return 0
   for ((i = 0; i < ${#grant_pids[@]}; i++)); do
@@ -725,69 +689,82 @@ use_grants() { # exits 0 when every foreign target holds a valid grant for this 
     if [ -z "$s" ]; then grant_why+=("$p: its start time could not be read"); continue; fi
     if [ -f "$f" ]; then
       exp="$(jq -r '.expires // 0' "$f" 2>/dev/null || true)"
-      if [[ $exp =~ ^[0-9]+$ ]] && [ "$exp" -gt "$now" ]; then files+=("$f"); continue; fi
-      why="its grant expired"
+      # A grant holds until its expiry while its process runs: one ending, however many calls it takes.
+      if [[ $exp =~ ^[0-9]+$ ]] && [ "$exp" -gt "$grant_now" ]; then granted+=("$p"); continue; fi
+      retire "$f" expired; why="its grant expired"
     else
       set +f
-      others=("$grant_dir/grants/$p-"*.json "$grant_dir/used/$p-$s-$sid-"*.json)
+      others=("$grant_dir/grants/$p-"*.json "$grant_dir/used/$p-$s-$sid.expired-"*.json)
       set -f
       for g in "${others[@]}"; do
         [ -e "$g" ] || continue
         case "${g##*/}" in
-          "$p-$s-$sid-"*) why="its grant was used already" ;;
+          "$p-$s-$sid.expired-"*) why="its grant expired" ;;
           "$p-$s-"*) why="${why:-the grant is for another session}" ;;
-          *) why="${why:-the grant is for another start of this number (a reused number)}" ;;
+          # Another start of this number: the process that grant was for is gone.
+          *) why="${why:-the grant is for another start of this number (a reused number)}"; retire "$g" gone ;;
         esac
       done
     fi
     if [ -n "$why" ]; then
       grant_why+=("$p: $why")
       # shellcheck disable=SC2016 # a jq filter
-      journal '{time: $t, action: "reject", pid: $p, start: $s, session: $sid, why: $w}' --argjson t "$now" \
+      journal '{time: $t, action: "reject", pid: $p, start: $s, session: $sid, why: $w}' --argjson t "$grant_now" \
         --arg p "$p" --arg s "$s" --arg sid "$sid" --arg w "$why"
     fi
   done
-  [ "${#grant_why[@]}" = 0 ] && [ "${#files[@]}" = "${#grant_pids[@]}" ] || return 0
-  mkdir -p "$grant_dir/used" 2>/dev/null || true
-  for f in "${files[@]}"; do
-    g="$grant_dir/used/${f##*/}"; g="${g%.json}-$now.json"
-    # The rename is the use: of two sessions racing for one grant, only one moves it.
-    if ! mv "$f" "$g" 2>/dev/null; then grant_why+=("${f##*/}: its grant was used already"); return 0; fi
-    # shellcheck disable=SC2016 # a jq filter
-    journal '$g[0] + {time: $t, action: "use"}' --argjson t "$now" --slurpfile g "$g"
-  done
-  exit 0
 }
+is_granted() { local k; for k in ${granted[@]+"${granted[@]}"}; do [ "$k" != "$1" ] || return 0; done; return 1; }
+
+# Web session: a broad ending and a target the hook cannot read pass; only the numbers are judged below.
+if [ "$web" = 1 ]; then denies=(); asks=(); fi
 
 if [ "${#denies[@]}" = 0 ] && [ "${#asks[@]}" = 0 ] && [ "${#named[@]}" -gt 0 ]; then
-  tree_pids=(); tree_first=(); tree_count=(); tree_ok=1
+  tree_named=(); tree_pids=(); tree_first=(); tree_count=(); unread=()
   for x in "${named[@]}"; do
     p="${x##* }"
-    if ! [[ $p =~ ^[0-9]+$ ]]; then tree_ok=0; break; fi
-    tree_first+=("${#tree_pids[@]}"); tree_pids+=("$p"); n=1
+    # A target that is no number (`kill %1`) keeps the call denied; the numbers beside it are judged all the same.
+    if ! [[ $p =~ ^[0-9]+$ ]]; then if [ "$web" = 0 ]; then unread+=("$x"); fi; continue; fi
+    tree_named+=("$x"); tree_first+=("${#tree_pids[@]}"); tree_pids+=("$p"); n=1
     # Git Bash's `kill` takes the number of an MSYS process: its Windows number has to pass as well.
     if [ "$tool" = Bash ] && [[ $x == "kill "* ]] && read -r w 2>/dev/null <"/proc/$p/winpid"; then
       tree_pids+=("$w"); n=2
     fi
     tree_count+=("$n")
   done
-  if [ "$tree_ok" = 1 ] && tree_verdicts "${tree_pids[@]}"; then
-    foreign=()
-    for ((i = 0; i < ${#named[@]}; i++)); do
-      own=1
-      for ((j = tree_first[i]; j < tree_first[i] + tree_count[i]; j++)); do
-        case "${verdicts[j]}" in
-          own|gone) ;;
-          *) own=0; grant_target "${tree_pids[j]}" "${verdicts[j]#foreign:}" ;;
-        esac
-      done
-      [ "$own" = 1 ] || foreign+=("${named[i]}")
+  if [ "${#tree_named[@]}" -gt 0 ] && tree_verdicts "${tree_pids[@]}"; then
+    for ((i = 0; i < ${#tree_pids[@]}; i++)); do
+      case "${verdicts[i]}" in
+        own|locked) ;;
+        gone) retire_gone "${tree_pids[i]}" ;;
+        foreign:*) if [ "$web" = 0 ]; then grant_target "${tree_pids[i]}" "${verdicts[i]#foreign:}"; fi ;;
+        *) grant_target "${tree_pids[i]}" "${verdicts[i]#foreign:}" ;;
+      esac
     done
-    [ "${#foreign[@]}" -gt 0 ] || exit 0
-    named=("${foreign[@]}")
-    use_grants
-  elif [ "$tree_ok" = 1 ]; then
+    if [ "${#grant_pids[@]}" -gt 0 ]; then use_grants || true; fi
+    left=()
+    for ((i = 0; i < ${#tree_named[@]}; i++)); do
+      for ((j = tree_first[i]; j < tree_first[i] + tree_count[i]; j++)); do
+        if [ "${verdicts[j]}" = locked ]; then left+=("${tree_named[i]}"); break; fi
+        if [ "$web" = 0 ] && [[ ${verdicts[j]} == foreign:* ]] && ! is_granted "${tree_pids[j]}"; then left+=("${tree_named[i]}"); break; fi
+      done
+    done
+    if [ "${#left[@]}" = 0 ] && [ "${#unread[@]}" = 0 ]; then
+      for p in ${granted[@]+"${granted[@]}"}; do
+        for ((i = 0; i < ${#grant_pids[@]}; i++)); do
+          [ "${grant_pids[i]}" = "$p" ] || continue
+          # shellcheck disable=SC2016 # a jq filter
+          journal '$g[0] + {time: $t, action: "use"}' --argjson t "$grant_now" \
+            --slurpfile g "$grant_dir/grants/$p-${grant_starts[i]}-$sid.json"
+        done
+      done
+      exit 0
+    fi
+    named=(${left[@]+"${left[@]}"} ${unread[@]+"${unread[@]}"})
+  elif [ "${#tree_named[@]}" -gt 0 ]; then
     tree_fail=1
+  elif [ "$web" = 1 ]; then
+    exit 0 # only targets that are no numbers: they pass in a web session
   fi
 fi
 
@@ -808,9 +785,13 @@ rule="Core rule K5: end a foreign process or a foreign AI session only after an 
 # The hook never asks (ww3d/playbook#511): a permission prompt waits for a click nobody gives, in a background
 # session (`claude --bg`, ww3d/playbook#356) and in a foreground one whose maintainer is away alike. What is not
 # the session's own is denied; the question goes to the session's owner and on to the orchestrator, whose grant
-# lets the same command pass once (ww3d/playbook#516).
+# lets the same command pass while that process runs (ww3d/playbook#516, #531).
 owner="Do not retry it here in another form. Send the question to the owner of this session (its controller or the orchestrator; without one, the maintainer) through the session-delivery tool; it goes on to the orchestrator, which checks the process and grants its ending with grant-kill.sh. Once granted, run the same command once more. A background task this session started itself is stopped with the harness's task stop (TaskStop), not with a kill command."
-if [ "$broad" = 1 ]; then
+if [ "$web" = 1 ] && [ "${tree_fail:-0}" = 0 ]; then
+  reason="Blocked: ${detail} is this session's own Claude Code process or one of its ancestors; ending it ends the session. Every other process of a web session may be ended."
+elif [ "$web" = 1 ]; then
+  reason="Blocked: this session's process tree could not be read, so no number can be told apart from its own Claude Code process (${detail}). No grant reaches a web session; end the process by name or filter (pkill, killall, Stop-Process -Name), which passes here."
+elif [ "$broad" = 1 ]; then
   reason="${rule} Blocked, broad ending: ${detail}. End a single process by its number (kill <pid>, Stop-Process -Id <pid>, taskkill /PID <pid>): one this session started passes, a foreign one only with the orchestrator's grant, a name, pattern or filter never. ${owner}"
 else
   if [ "${tree_fail:-0}" = 0 ]; then why="not a process this session started"
@@ -820,6 +801,7 @@ else
   cmds=()
   session_id
   for ((i = 0; i < ${#grant_pids[@]}; i++)); do
+    ! is_granted "${grant_pids[i]}" || continue
     [ -z "${grant_starts[i]}" ] || cmds+=("bash .claude/hooks/lib/grant-kill.sh --pid ${grant_pids[i]} --start ${grant_starts[i]} --session ${sid:-<session-id>} --repo '${CLAUDE_PROJECT_DIR:-$PWD}' --clones <clones-folder> --reason '<why>'")
   done
   if [ "${#cmds[@]}" -gt 0 ]; then

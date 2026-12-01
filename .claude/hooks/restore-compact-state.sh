@@ -1,60 +1,44 @@
 #!/usr/bin/env bash
 #
-# SessionStart hook (matcher "compact") - writes what a compaction summary can lose into a file
-# and points the session at it. Generic, byte-identical across consumers.
+# SessionStart hook (matcher "compact|clear|startup") and SessionEnd hook (matcher "clear") - EINLESEN after a
+# compaction (ww3d/playbook#487): writes what the summary can lose, read from the transcript from the cursor of the
+# last save (session-state.sh save) to its end, and points the session at it. Generic, byte-identical across
+# consumers. Core: lib/state.sh.
 #
-# The summary of a compaction shortens; the maintainer's wording, the start order and the step are
-# what it drops first. This hook reads the transcript - which keeps every line across compactions -
-# and writes, verbatim and only for the part since the previous compaction:
+# The same at the other cuts (ww3d/playbook#727):
+#   startup     with <project>/.agent/succession.json (the starting tool names the predecessor)
+#               and no <state>/<session>-succession.done: session-state.sh restore --succession writes the restore
+#               file, the lock and the marker cut=switch (lib/successor.sh); without the file the hook ends at once.
+#   clear       /clear gives a new session id: the session before it (from <gate>/clear-from, which its SessionEnd
+#               leaves) is read from the cursor of its last save, the open boxes of its list come along; lock and
+#               marker cut=clear, the lock without a line count.
 #
-#   ${TMPDIR:-/tmp}/claude-rule-gate/<session>-compact-restore.md
-#     Step, todos           the last skill call or slash command; the last todo state; the newest own
-#                           sentence of the last answer that still promises and no later tool result proves
-#     Rule files            the list save-compact-state.sh saved: only what was read before the compaction,
-#                           to read again - not their content; a never-read one with a hooked trigger or `gate:` is
-#                           held at its next action, chat.md and a local rule without `gate:` by no hook
-#     Loss check            the inputs whose key words the summary lacks
-#     Start order           the file PLAYBOOK_START_ORDER_FILE names, else the maintainer's first input
-#     Messages              of other sessions, with their sender, newest first
-#     The maintainer        every input, newest first
-#     Own answers           the text blocks of every turn the maintainer started, newest first
-#     Results of sub-agents newest first
+#   <project>/.agent/state/<session>-restore.md and <session>-restore-all.md, rebuilt at every compaction by the one
+#   writer lib/restore.sh (sections and byte limits there): restore.md at most 10,000 bytes, restore-all.md the whole
+#   view of the cut's list ticks/<session>/cut-<n>.md, every entry verbatim.
 #
-# The part runs from the previous compact_boundary to the line count save-compact-state.sh saved
-# (without a save: to the newest boundary); the save is used once and then removed. A hint under
-# 2,000 characters goes into the context - above 10,000 the context gets a 2,000-character preview
-# only, so the content goes to the file -, and one visible line says that the state was restored;
-# this hook blocks nothing itself. Each section that grows with the session keeps its newest
-# entries up to a character budget, so the file stays bounded; what is left out is counted there.
-# The hint says to read the file in parts where it is too large for one read.
-#
-# The lock (ww3d/playbook#439): once the file stands, the hook writes
-#
-#   ${TMPDIR:-/tmp}/claude-rule-gate/<session>-compact-lock
-#     from=<n> to=<n>       the transcript lines the cross-check covers: after the mark to the end, reaching
-#                           back over entries the file left out and over the last turn before the compaction -
-#                           not where the cross-check before the compaction set the mark ("<n> pre")
-#     lines=<a>-<b>         the same range 1-based, the one form the hint and the lock's denial name
-#     transcript=<path>
-#     loss=pending          the summary was not in the transcript yet; require-rule-read.sh runs the loss check
-#                           on a later call against <session>-compact-loss-inputs.json and appends its result
-#     need=<marker> <path>  per file the main thread reads in full before require-rule-read.sh
-#                           lets it act: this file and the cross-check result when the older part -
-#                           the lines before the previous compaction - grew past <session>-cross-check-mark;
-#                           no rule file: those are read before the next action of their kind
-#
-# The lock of an earlier compaction, its denial count (<session>-compact-lock-denies) and the
-# gapless-read state of its files (<marker>.upto) are removed before anything else is written.
-#
-# jq reads the transcript, at most 20 s where `timeout` exists; without jq, or when it fails, the
-# file carries the start order from the variable's file and the rule list, and the hint says what
-# is missing. Known token shapes are masked in the file. Whatever goes wrong, the hook exits 0.
+# The session reads restore.md and .agents/rules/chat.md in full - require-rule-read.sh holds its tool calls until
+# then (the lock <gate>/<session>-compact-lock, `need=compact.restore <path>`, `need=chat <path>`) - and carries
+# or closes each open entry of the cut's list with ticks.sh close; pb-hook stop warns at the turn end while one is
+# open (ticks.sh count).
+# The marker <gate>/<session>-cut-pending starts the report after the cut (session-state.sh report); a marker an
+# earlier compaction left is reported first, with done false. Then it is written with restore=pending, before the
+# transcript is read, and replaced by its full content at the end; after a compaction the cut's own line is then
+# written at once with done false, which the turn end completes (ww3d/playbook#750, question 2066).
+# The hook has a budget of its own, RESTORE_BUDGET_S (default 75 s, under the 90 s of settings.json): the read of the
+# transcript, the match against the carriers and the list each get what is left. Where it runs out, the file holds
+# what was read, its first box asks for a save and the marker says incomplete=<seconds> (ww3d/playbook#750).
+# PLAYBOOK_RESTORE_CLOCK replaces the clock of the budget (a command printing seconds since the start).
+# A transcript too large to read in time (no save: from line 1) is read from its last 6 MB; the cursor line says so.
+# A sub-agent's compaction (lib/compaction.sh) writes neither file, lock nor marker. Without jq or a readable transcript
+# the file names what is missing. Known token shapes are masked. Whatever goes wrong, the hook exits 0.
 #
 # Stdin:  the SessionStart event JSON. Stdout: the hook's JSON output.
 set -uo pipefail
 
+here="${BASH_SOURCE[0]%/*}"
 # shellcheck source=SCRIPTDIR/lib/stdin.sh
-. "${BASH_SOURCE[0]%/*}/lib/stdin.sh" 2>/dev/null || read_hook_payload() { hook_input=""; [ -t 0 ] || hook_input="$(cat)" || true; }
+. "$here/lib/stdin.sh" 2>/dev/null || read_hook_payload() { hook_input=""; [ -t 0 ] || hook_input="$(cat)" || true; }
 read_hook_payload
 input="$hook_input"
 
@@ -63,7 +47,6 @@ field() { # key -> global val, the first string value of "key" in the raw payloa
   val=""
   if [[ $input =~ $re ]]; then val="${BASH_REMATCH[1]}"; fi
 }
-
 # The same expression as in save-compact-state.sh.
 mask() {
   sed -E \
@@ -81,375 +64,326 @@ esc() { # JSON string body: other control characters dropped, then backslash, qu
   s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"; s="${s//$'\t'/\\t}"
   printf '%s' "$s"
 }
-
-field session_id; session="$val"
-[[ $session =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
-field transcript_path; transcript="${val//\\\\//}"
-
-gate_dir="${TMPDIR:-/tmp}/claude-rule-gate"
-{ [ -d "$gate_dir" ] || mkdir -p "$gate_dir"; } 2>/dev/null || exit 0
-restore="${gate_dir}/${session}-compact-restore.md"
-tmp="${restore}.tmp"
-# The lock of an earlier compaction goes first, with its denial count and the gapless-read state of its
-# files: should the hook end before it writes this one's lock, the session stays free (fail-open), and a
-# new lock starts with a fresh valve and nothing read.
-rm -f "${gate_dir}/${session}-compact-lock" "${gate_dir}/${session}-compact-lock-denies" \
-  "${gate_dir}/${session}-read-"*"-compact.restore.upto" "${gate_dir}/${session}-read-"*"-compact.crosscheck.upto" 2>/dev/null
-
-# The save belongs to this compaction only: a stale one would cut the part at an older line.
-saved=-1; rules=""; save_file="${gate_dir}/${session}-compact-rules"
-if [ -r "$save_file" ]; then
-  saved=0
-  while IFS= read -r l || [ -n "$l" ]; do
-    case "$l" in lines=*) [[ ${l#lines=} =~ ^[0-9]+$ ]] && saved="${l#lines=}" ;; "") ;; *) rules="$rules$l"$'\n' ;; esac
-  done < "$save_file"
-  rm -f "$save_file" 2>/dev/null
-fi
-
-# Only the rule files read before the compaction are listed (ww3d/playbook#487); one never read is read at its point
-# of use, as at the session start. None is a need of the lock: each is read before the next action of its kind.
-root="${CLAUDE_PROJECT_DIR:-}"
-if [ -z "$root" ]; then field cwd; root="${val//\\\\//}"; fi
-root="${root%/}"
-# Only files that are there: a read record entry that names no file (a lock marker of an older save) is no rule.
-if [ -n "$root" ] && [ -n "$rules" ]; then
-  kept=""
-  while IFS= read -r l; do [ -z "$l" ] || [ ! -e "$root/$l" ] || kept="$kept$l"$'\n'; done <<< "$rules"
-  rules="$kept"
-fi
-needs=""
-
-order_file="${PLAYBOOK_START_ORDER_FILE:-}"
-# Only an absolute path counts, as in the XDG base directories: a relative one depends on the cwd.
-if [[ $order_file =~ ^(/|[A-Za-z]:[\\/]) ]] && [ -r "$order_file" ]; then
-  order_arg=(--rawfile order "$order_file") # a file, not an argument: the command line has a length cap
-else
-  order_file=""; order_arg=(--arg order "")
-fi
-limit=(); if command -v timeout >/dev/null 2>&1; then limit=(timeout 20); fi
-# The session tool names its notices that carry no sender: PLAYBOOK_NOTICE_SENDER_RE="<name>=<regex>"; empty is off.
-notice_name=""; notice_re=""
-case "${PLAYBOOK_NOTICE_SENDER_RE:-}" in ?*=?*) notice_name="${PLAYBOOK_NOTICE_SENDER_RE%%=*}"; notice_re="${PLAYBOOK_NOTICE_SENDER_RE#*=}" ;; esac
-
-stamp="$(date -u +%Y-%m-%dT%H%MZ 2>/dev/null)" || stamp=""
-
-# The transcript part since the previous compaction, as the restore file's body. Line 1 of the
-# output is the loss check, line 2 the transcript's line count at restore time (the end of the
-# cross-check range, from the mark to here, ww3d/playbook#487), line 3 "<part start> <part stop> <last
-# turn's first line>" (0-based start, exclusive stop, 1-based turn line, 0 without one), line 4 the maintainer's
-# inputs as a JSON array (for the late loss check), the rest the file.
-read -r -d '' program <<'JQ'
-def ctext:
-  if (.message.content | type) == "string" then .message.content
-  elif (.message.content | type) == "array" then [.message.content[] | select(.type? == "text") | .text] | join("\n")
-  else "" end;
-def is_result: (.message.content | type) == "array" and any(.message.content[]; .type? == "tool_result");
-def flat: if type == "string" then . elif type == "array" then [.[] | select(.type? == "text") | .text] | join("\n")
-  elif . == null then "" else tostring end;
-def peer_text: test("^(Another Claude session sent a message:|<cross-session-message)");
-def command: # a slash command as "/name args", else null
-  (ctext) as $t
-  | ([$t | match("<command-name>([^<]*)</command-name>") | .captures[0].string] | first) as $n
-  | if $n == null then null
-    else ([$t | match("<command-args>([\\s\\S]*?)</command-args>") | .captures[0].string] | first // "") as $a
-    | ($n | if startswith("/") then . else "/" + . end) + (if $a == "" then "" else " " + $a end) end;
-# One input of the session: {kind: human|peer|other, text, ts}, or null for anything else.
-def input_of:
-  . as $x
-  | (if .type == "user" and (.isMeta | not) and (.isCompactSummary | not) and (.isSidechain | not) and (is_result | not) then
-       (ctext) as $t | (.origin.kind? // "") as $k | (command) as $cmd
-       | if $cmd != null then
-           if ($cmd | test("^/(compact|clear|model|config|context|cost|status|help|resume|rewind|permissions|hooks|memory|login|logout|exit)\\b"))
-           then null else {kind: "human", text: $cmd} end
-         elif $k == "peer" or ($t | peer_text) then {kind: "peer", text: $t}
-         elif $k == "human" then {kind: "human", text: $t}
-         elif $k != "" or $t == "" or ($t | test("^\\s*(<|\\[SYSTEM NOTIFICATION|Caveat:)")) then {kind: "other", text: $t}
-         else {kind: "human", text: $t} end
-     elif .type == "attachment" and .attachment.type? == "queued_command" then
-       (.attachment.prompt | flat) as $t | (.attachment.origin.kind? // "") as $k
-       | if $k == "peer" or ($t | peer_text) then {kind: "peer", text: $t}
-         elif $k == "human" or ($k == "" and ($t | test("^\\s*<") | not)) then {kind: "human", text: $t}
-         else {kind: "other", text: $t} end
-     else null end)
-  | if . == null then null else . + {ts: ($x.timestamp // "")} end;
-def dedup: reduce .[] as $i ([]; if any(.[]; .text == $i.text) then . else . + [$i] end);
-def keys_of: ascii_downcase | [scan("[\\p{L}\\p{N}_]{5,}")] | unique;
-def oneline($n): gsub("\\s+"; " ") | if length > $n then .[0:$n - 3] + "..." else . end;
-# Newest first in, the newest entries that fit $n characters out (the first one cut to fit), plus a count line.
-def budget($n):
-  (reduce .[] as $s ({out: [], len: 0, left: 0};
-     if .left == 0 and .len + ($s | length) <= $n then .out += [$s] | .len += ($s | length)
-     elif .left == 0 and (.out | length) == 0 then .out += [$s[0:$n] + " [cut at \($n) characters]"] | .len = $n
-     else .left += 1 end))
-  | .out + (if .left > 0 then ["_\(.left) older entries left out to keep this file bounded; the transcript holds them._"] else [] end);
-def block($h): if length == 0 then "_none_" else join("\n\n") end | "## " + $h + "\n\n" + .;
-# The sender of a peer message: "from X" of the delivery line, else the name of PLAYBOOK_NOTICE_SENDER_RE
-# ("<name>=<regex>") where its regex matches the text start, else the delivery id, else the first word -
-# never "unknown".
-def sender:
-  ([match("from[ =]\"?([A-Za-z0-9_.@-]+)") | .captures[0].string] | first)
-  // (sub("^(Another Claude session sent a message:\\s*|<cross-session-message>\\s*)"; "") as $t
-      | if $notice_re != "" and ($t | try test("^(?:" + $notice_re + ")"; "i") catch false) then $notice_name
-        else ([$t | match("msg_[A-Za-z0-9]+") | .string] | first)
-          // ([$t | match("[\\p{L}\\p{N}_.@-]+") | .string] | first)
-          // "peer" end);
-# An own sentence that still promises: first person, no past or perfect, no question.
-def sentences: [splits("(?<=[.!?])\\s+|\\n+") | gsub("^\\s+|\\s+$"; "")
-  | select(length >= 8 and length <= 400 and (test("^(```|\\||#|>)") | not))];
-def promise: test("\\b(ich|wir|i|we)\\b"; "i")
-  and (test("\\b(habe|hatte|hat|haben|war|waren|wurde|wurden|have|has|had|was|were|did)\\b"; "i") | not)
-  and (endswith("?") | not);
-
-[inputs | (fromjson? // null)] as $e
-| ($e | length) as $len
-| [$e[] | if . == null then null else input_of end] as $ins
-| [range(0; $len) | select($e[.].type? == "system" and $e[.].subtype? == "compact_boundary")] as $b
-# $stop, not $end: jq 1.6 takes `end` for the keyword.
-| (if $saved > 0 and ([$b[] | select(. >= $saved)] | length) <= 1 then [$saved, $len] | min
-   elif ($b | length) > 0 then
-     # The newest boundary may not be written yet: real work after it means the hook runs first.
-     $b[-1] as $lb
-     | if any(range($lb + 1; $len);
-            ($e[.].type? == "assistant" and ($e[.].isSidechain | not)) or $ins[.].kind? == "human")
-       then $len else $lb end
-   else $len end) as $stop
-# Parenthesized: jq before 1.8 binds `as` to the last term only, so `X + 1 as $v` adds a string and fails.
-| ((([$b[] | select(. < $stop)] | last) // -1) + 1) as $start
-| ([$e[$stop:][] | select(. != null and .isCompactSummary == true) | ctext] | first // "") as $summary
-| [$ins[$start:$stop][] | select(. != null)] as $inputs
-| ([$inputs[] | select(.kind == "human")] | dedup) as $humans
-| ([$inputs[] | select(.kind == "peer")] | dedup) as $peers
-# own answers: the text blocks of every turn the maintainer started, also one begun before $start
-| ((first(range($start - 1; -1; -1) | $ins[.] | select(. != null)) // {}) | .kind == "human") as $open
-| (reduce range($start; $stop) as $k ({inh: $open, turns: (if $open then [[]] else [] end)};
-     $ins[$k] as $i | $e[$k] as $x
-     | if $i != null then (if $i.kind == "human" then .inh = true | .turns += [[]] else .inh = false end)
-       elif $x != null and $x.type == "assistant" and ($x.isSidechain | not) and .inh then
-         ([$x.message.content[]? | select(.type? == "text") | .text] | join("\n")) as $t
-         | if $t == "" then . else .turns[(.turns | length) - 1] += [$t] end
-       else . end)
-   | [.turns[] | select(length > 0) | join("\n\n")]) as $answers
-| ($order | if . != "" then {src: "the start order file", text: .}
-   else (first($ins[] | select(. != null and .kind == "human")) // null) as $f
-   | if $f == null then {src: "none found", text: ""} else {src: "the maintainer's first input", text: $f.text} end end) as $start_order
-# Results of sub-agents in the newest part: tool_result of an Agent/Task/Workflow tool_use of the
-# main thread (keyed by tool_use_id), plus task-notification texts in user lines. Both are
-# bounded to the newest part ($start..$stop) and sorted newest first.
-| ([$e[0:$stop][] | select(. != null and .type == "user")
-     | .message.content[]?
-     | select(.type? == "tool_result" and (.tool_use_id | type == "string"))
-     | {key: .tool_use_id, value: (.content | flat)}] | from_entries) as $tr
-| ([range($start; $stop) as $k | $e[$k] as $x
-     | select($x != null and $x.type == "assistant" and ($x.isSidechain | not))
-     | $x.message.content[]? as $c
-     | select($c.type? == "tool_use" and ($c.name == "Agent" or $c.name == "Task" or $c.name == "Workflow")
-              and ($c.id | type == "string"))
-     | ($tr[$c.id] // "") as $res | select($res != "")
-     | {ts: ($x.timestamp // ""), desc: (($c.input.description // "sub-agent") | tostring), text: $res}]) as $sub_use
-| ([range($start; $stop) as $k | $e[$k] as $x
-     | select($x != null and $x.type == "user" and ($x.isSidechain | not)
-              and (($x.origin.kind? // "") == "task-notification"))
-     | {ts: ($x.timestamp // ""), desc: "task-notification",
-        text: ($x.message.content | flat)}]) as $sub_note
-| ([$sub_use + $sub_note | .[] | select(.text != "")] | sort_by(.ts) | reverse) as $subs
-| ((first(range($stop - 1; -1; -1) as $k
-     | ([$e[$k] | select(. != null and .type == "assistant") | .message.content[]?
-         | select(.type? == "tool_use" and .name == "Skill")
-         | "skill " + (.input.skill // "?" | tostring) + (if (.input.args // "") != "" then " " + (.input.args | tostring) else "" end)]
-        + [$ins[$k] | select(. != null and .kind == "human" and (.text | startswith("/"))) | .text])
-     | last // empty) // "none found") | oneline(500)) as $step
-| ([$e[0:$stop][] | select(. != null and .type == "assistant") | .message.content[]?
-    | select(.type? == "tool_use" and (.name == "TodoWrite" or .name == "TaskCreate" or .name == "TaskUpdate"))] as $tu
-   | if ($tu | length) == 0 then []
-     elif ($tu | last | .name) == "TodoWrite" then [($tu | last | .input.todos // [])[] | "- [\(.status // "?")] \(.content // .subject // "")"]
-     else (reduce ($e[0:$stop][] | select(. != null and .type == "user") | .message.content[]? | select(.type? == "tool_result"))
-             as $r ({}; .[$r.tool_use_id // ""] = ($r.content | flat))) as $res
-       | (reduce $tu[] as $u ({};
-            if $u.name == "TaskCreate" then
-              ([($res[$u.id // ""] // "") | match("Task #([0-9]+)") | .captures[0].string] | first) as $n
-              | if $n == null then . else .[$n] = {s: ($u.input.subject // ""), st: "pending"} end
-            elif $u.name == "TaskUpdate" and ($u.input.taskId // null) != null then
-              ($u.input.taskId | tostring) as $n
-              | .[$n] = ((.[$n] // {s: "", st: "pending"}) | .st = ($u.input.status // .st) | .s = ($u.input.subject // .s))
-            else . end))
-          | to_entries | map(select(.value.st != "deleted")) | sort_by(.key | tonumber? // 0)
-          | map("- [\(.value.st)] #\(.key) \(.value.s)") end) as $todos
-# The last turn before the compaction: from the maintainer's last input to $stop. Its newest own
-# sentence that still promises, unless a later tool result carries half its key words, is the open step.
-| (last(range(0; $stop) | select($ins[.].kind? == "human")) // -1) as $lt
-| ([range($lt + 1; $stop) as $k | $e[$k] | select(. != null and .type == "assistant" and (.isSidechain | not))
-    | ([.message.content[]? | select(.type? == "text") | .text] | join("\n")) as $t
-    | $t | sentences[] | select(promise) | {k: $k, s: .}]) as $promises
-| (first($promises | reverse[] | . as $p | ($p.s | keys_of) as $kw
-     | select(($kw | length) == 0 or
-         ([range($p.k + 1; $stop) as $j | $e[$j] | select(. != null and .type == "user") | .message.content[]?
-           | select(.type? == "tool_result") | (.content | flat | ascii_downcase) as $r
-           | select(([$kw[] | select(. as $w | $r | contains($w))] | length) * 2 >= ($kw | length))] | length) == 0)
-     | .s | oneline(500)) // "") as $open
-| ($summary | ascii_downcase) as $sum
-| [$humans[] | .text as $t | ($t | keys_of) as $k | select(($k | length) > 0)
-   | select(([$k[] | select(. as $w | $sum | contains($w))] | length) * 2 < ($k | length))
-   | $t | oneline(120)] as $lost
-| (if $summary == "" then "Loss check: the compaction summary is not in the transcript yet; the cross-check helper does the loss check against the carriers."
-   elif ($lost | length) == 0 then "Loss check: every input of the maintainer since the previous compaction has its key words in the summary."
-   else "Missing from the summary (\($lost | length)): " + ($lost | map("\"" + . + "\"") | join(" | ")) end) as $loss
-| $loss, ($len | tostring), "\($start) \($stop) \($lt + 1)", ([$humans[] | .text] | tojson),
-  ([ "# Compact state" + (if $stamp != "" then " - " + $stamp else "" end),
-     "Written by restore-compact-state.sh after the compaction: verbatim, and only what is new since the previous compaction. It comes before the summary. The short sections come first; a cut at the total cap takes only the end of the long ones.",
-     ("## Step\n\n" + (if $open == "" then $step
-        else (if $step == "none found" then "" else $step + "\n\n" end)
-          + "Open own sentence of the last answer (no later tool result proves it done): " + $open end)),
-     ($todos | if length > 0 then budget(4000) | join("\n")
-        elif $open != "" then "- [open] " + $open + " (own sentence of the last answer)"
-        else "_none_" end | "## Todos\n\n" + .),
-     ("## Rule files to reread\n\n" + ($rules
-        | if . != "" then "The read record ended with the compaction; read each file again in full before the next action of its kind.\n\n"
-            + (split("\n") | map(select(. != "") | "- " + .) | join("\n"))
-          elif $saved < 0 then "_no save found: the PreCompact hook did not run_"
-          else "_none: no rule file was read before the compaction_" end)),
-     ("## Loss check\n\n" + (if $summary == "" or ($lost | length) == 0 then $loss
-        else "Missing from the summary (\($lost | length), newest first):\n\n"
-          + ([$lost | reverse[] | "- \"" + . + "\""] | budget(6000) | join("\n")) end)),
-     ("## Start order\n\nSource: " + $start_order.src + "\n\n"
-      + (if $start_order.text == "" then "_none_" else [$start_order.text] | budget(24000) | join("\n\n") end)),
-     ([$peers | reverse[] | "### " + (.text | sender)
-        + (if .ts != "" then " - " + .ts else "" end) + "\n\n" + .text] | budget(12000) | block("Messages of other sessions (newest first)")),
-     ([$humans | reverse[] | (if .ts != "" then "### " + .ts + "\n\n" else "" end) + .text] | budget(24000)
-        | block("The maintainer's inputs (newest first)")),
-     ([$answers | reverse[]] | budget(16000) | block("Own answers to the maintainer (newest first)")),
-     ([$subs[] | "### " + .desc + (if .ts != "" then " - " + .ts else "" end) + "\n\n" + .text]
-        | budget(12000) | block("Results of sub-agents (newest first)")) ] | join("\n\n"))
-JQ
-
-# The jq output goes through a file: bash pattern substitution on a string of megabytes is quadratic.
-loss=""; note=""; end=0; part=""; humans=""
-if command -v jq >/dev/null 2>&1 && [ -n "$transcript" ] && [ -r "$transcript" ] \
-   && ${limit[@]+"${limit[@]}"} jq -nRr --argjson saved "$saved" "${order_arg[@]}" --arg rules "$rules" \
-        --arg notice_name "$notice_name" --arg notice_re "$notice_re" \
-        --arg stamp "$stamp" "$program" < "$transcript" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
-  { IFS= read -r loss; IFS= read -r end; IFS= read -r part; IFS= read -r humans; } < "$tmp"
-  loss="${loss%$'\r'}"; end="${end%$'\r'}"; part="${part%$'\r'}"; humans="${humans%$'\r'}" # jq on Windows: CRLF
-  [[ $end =~ ^[0-9]+$ ]] || end=0
-  tail -n +5 "$tmp" | tr -d '\r' | mask > "$restore" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; exit 0; }
-else
-  if ! command -v jq >/dev/null 2>&1; then note="jq is missing, so the transcript was not read"
-  elif [ -z "$transcript" ] || [ ! -r "$transcript" ]; then note="the transcript was not found"
-  else note="jq could not read the transcript within 20 s"; fi
-  if [ -n "$rules" ]; then
-    rule_list="$(printf '%s' "$rules" | sed 's/^/- /')"
-  elif [ "$saved" -lt 0 ]; then rule_list="_no save found: the PreCompact hook did not run_"
-  else rule_list="_none: no rule file was read before the compaction_"; fi
-  order=""; src="none found"
-  if [ -n "$order_file" ]; then
-    order="$(head -c 24000 "$order_file" 2>/dev/null)" || order=""; src="the start order file"
-    [ "$(wc -c < "$order_file" 2>/dev/null)" -le 24000 ] 2>/dev/null || order="$order [cut at 24000 bytes]"
-  fi
-  body="# Compact state${stamp:+ - $stamp}
-
-Written by restore-compact-state.sh after the compaction; $note: only the start order file and the
-rule list are here.
-
-## Start order
-
-Source: $src
-
-${order:-_none_}
-
-## Rule files to reread
-
-$rule_list"
-  printf '%s\n' "$body" | mask > "$restore" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; exit 0; }
-fi
-rm -f "$tmp" 2>/dev/null
 win() { # path -> global shown, in the form the Read tool takes
   shown="$1"
   if command -v cygpath >/dev/null 2>&1; then shown="$(cygpath -w "$1" 2>/dev/null)" || shown="$1"; fi
 }
-# A total cap of 80,000 characters (about 20k tokens) keeps the file to one read; whole lines past it go to a
-# file of their own, which the restore file names at its end.
-cap=80000; rest="${gate_dir}/${session}-compact-restore-rest.md"
-rm -f "$rest" 2>/dev/null
-if [ "$(wc -c < "$restore" 2>/dev/null)" -gt "$cap" ] 2>/dev/null; then
-  keep="$(awk -v cap="$cap" '{ n += length($0) + 1; if (n > cap) { print NR - 1; exit } }' "$restore" 2>/dev/null)"
-  if [[ $keep =~ ^[0-9]+$ ]] && tail -n +"$((keep + 1))" "$restore" > "$rest" 2>/dev/null \
-     && head -n "$keep" "$restore" > "$tmp" 2>/dev/null; then
-    win "$rest"
-    printf '\n_Cut at %s characters (about 20k tokens) to stay one read; the rest stands in %s._\n' "$cap" "$shown" >> "$tmp"
-    mv -f "$tmp" "$restore" 2>/dev/null || rm -f "$tmp" 2>/dev/null
-  fi
-fi
-n="$(wc -l < "$restore" 2>/dev/null | tr -d ' ')" || n="?"
 
-# The cross-check covers the whole replay from the mark to the transcript's end (ww3d/playbook#487):
-# every maintainer sentence, own promise, message and sub-agent result since the last mark goes to
-# the helper, not only the older part.
-# A mark "<n> pre" comes from the cross-check before this compaction (save-compact-state.sh): it read the
-# transcript itself up to <n>, so the range starts there and reaches back over nothing.
-mark=0; mark_kind=""; mark_file="${gate_dir}/${session}-cross-check-mark"
-if [ -r "$mark_file" ]; then read -r mark mark_kind < "$mark_file" || true; [[ $mark =~ ^[0-9]+$ ]] || mark=0; fi
-[ ! -e "$mark_file" ] || touch "$mark_file" 2>/dev/null || true # a live session keeps its mark past the weekly sweep
-check="${gate_dir}/${session}-cross-check.md"
-rm -f "$check" 2>/dev/null # a result of an earlier compaction says nothing about this one
-# The helper's started marker belongs to the previous lock: a new restore starts a new lock, and
-# ww3d/playbook#487 phase 2 counts "helper started" only once an Agent/Task call with cross-check.md
-# in its input has passed the gate AFTER this restore wrote the lock. See require-rule-read.sh.
-rm -f "${gate_dir}/${session}-cross-check-started" 2>/dev/null || true
-check_hint=""; from="$mark"; lines=""
-if [ "$end" -gt "$mark" ]; then
-  # The range reaches back over what the restore file left out and over the last turn before the
-  # compaction, so neither falls between two cross-checks. `lines` is the one source of the range the
-  # hint, the lock and its denial name (1-based, inclusive).
-  p_start=-1; p_stop=0; last_turn=0
-  read -r p_start p_stop last_turn <<< "$part" 2>/dev/null || true
-  [[ $p_start =~ ^[0-9]+$ && $p_stop =~ ^[0-9]+$ ]] || { p_start=-1; p_stop=0; }
-  [[ $last_turn =~ ^[0-9]+$ ]] || last_turn=0
-  left_hint=""
-  if [ "$mark_kind" = pre ] && [ "$mark" -gt 0 ]; then
-    p_start=-1; last_turn=0
-    left_hint=" Lines 1-$mark were cross-checked before the compaction; the range starts after them."
+field session_id; session="$val"
+[[ $session =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
+field transcript_path; transcript="${val//\\\\//}"
+# shellcheck source=SCRIPTDIR/lib/tempdir.sh
+. "${BASH_SOURCE[0]%/*}/lib/tempdir.sh" 2>/dev/null && hook_tmpdir || exit 0
+gate_dir="$hook_tmp/claude-rule-gate"
+{ [ -d "$gate_dir" ] || mkdir -p "$gate_dir"; } 2>/dev/null || exit 0
+field hook_event_name; event="$val"; field source; src="${val:-compact}"
+root="${CLAUDE_PROJECT_DIR:-}"
+if [ -z "$root" ]; then field cwd; root="${val//\\\\//}"; fi
+root="${root%/}"
+
+# /clear gives the session a new id: its SessionEnd notes the session before it for the restore after it.
+if [ "$event" = SessionEnd ]; then
+  field reason
+  [ "$val" != clear ] || printf 'session=%s\ntranscript=%s\nat=%s\n' "$session" "$transcript" "$(date +%s)" \
+    > "$gate_dir/clear-from" 2>/dev/null
+  exit 0
+fi
+
+# A successor's start: the file of the starting tool, once per session; without it nothing happens.
+if [ "$src" = startup ]; then
+  succ="$root/.agent/succession.json"
+  [ -n "$root" ] && [ -f "$succ" ] && [ ! -e "$root/.agent/state/$session-succession.done" ] || exit 0
+  out="$(CLAUDE_PROJECT_DIR="$root" timeout 80 bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
+    ${transcript:+--transcript "$transcript"} 2>&1)"; rc=$?
+  win "$succ"
+  if [ "$rc" -eq 0 ]; then
+    sys="Restore after the switch written: ${out%%$'\n'*}"
+    ctx="This session succeeds the predecessor $shown names. $out"
+  else
+    sys="Restore after the switch not written (exit $rc)"
+    ctx="This session succeeds the predecessor $shown names, but its restore file was not written (exit $rc): $out Run bash .claude/hooks/session-state.sh restore --succession .agent/succession.json, or name why the file does not apply with bash .claude/hooks/session-state.sh restore --none \"<reason>\"."
   fi
-  if [ "$p_start" -ge 0 ] && { [ -s "$rest" ] || grep -q 'older entries left out to keep this file bounded' "$restore" 2>/dev/null; }; then
-    [ "$p_start" -ge "$from" ] || from="$p_start"
-    left_hint=" The restore file left out older entries of lines $((p_start + 1))-$p_stop; the range covers them."
-    if [ -s "$rest" ]; then
-      win "$rest"
-      left_hint="$left_hint It is cut at $cap characters: the end of its long sections stands in $shown."
+  printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' \
+    "$(esc "$(printf '%s' "$sys" | mask)")" "$(esc "$(printf '%s' "$ctx" | mask)")"
+  exit 0
+fi
+[ "$src" = compact ] || [ "$src" = clear ] || exit 0
+
+# A sub-agent's compaction leaves the main thread as it is.
+# shellcheck source=SCRIPTDIR/lib/compaction.sh
+if [ "$src" = compact ] && . "$here/lib/compaction.sh" 2>/dev/null; then
+  field model; compaction_owner "$session" "$transcript" "$val" "$gate_dir"
+  [ "$compaction_by" != helper ] || exit 0
+fi
+# The history: this session's own transcript and save, after /clear those of the session before it (at most 10 min old).
+hist="$session"; hist_tx="$transcript"; prev_note=""
+if [ "$src" = clear ]; then
+  hist=""; hist_tx=""; prev_note="the session before /clear is not known (no SessionEnd note in $gate_dir/clear-from)"
+  # The host names no order of SessionEnd and SessionStart at /clear: the start waits for the note up to
+  # PLAYBOOK_CLEAR_WAIT_SECS (it runs in the background); a note of another session or project is left lying.
+  wait_end=$(( $(date +%s) + ${PLAYBOOK_CLEAR_WAIT_SECS:-10} ))
+  while [ -n "$prev_note" ]; do
+    if [ -r "$gate_dir/clear-from" ]; then
+      p_s=""; p_t=""; p_at=0
+      while IFS= read -r l || [ -n "$l" ]; do
+        l="${l%$'\r'}"
+        case "$l" in session=*) p_s="${l#session=}" ;; transcript=*) p_t="${l#transcript=}" ;; at=*) p_at="${l#at=}" ;; esac
+      done < "$gate_dir/clear-from"
+      if [[ $p_s =~ ^[A-Za-z0-9_-]+$ && $p_at =~ ^[0-9]+$ ]] && [ "$p_s" != "$session" ] && [ "${p_t%/*}" = "${transcript%/*}" ] \
+        && [ $(( $(date +%s) - p_at )) -le 600 ]; then
+        rm -f "$gate_dir/clear-from" 2>/dev/null
+        hist="$p_s"; hist_tx="$p_t"; prev_note=""; break
+      fi
     fi
-  fi
-  last_hint=""
-  if [ "$last_turn" -gt 0 ] && [ "$last_turn" -le "$end" ]; then
-    # A turn begun before the previous compaction is checked from the part's start: the earlier
-    # cross-check covered what lies before it.
-    [ "$last_turn" -gt "$p_start" ] || last_turn=$((p_start + 1))
-    [ "$((last_turn - 1))" -ge "$from" ] || from=$((last_turn - 1))
-    last_hint=" Check the last turn before the compaction (lines $last_turn-$p_stop) for own promises without proof in any case."
-  fi
-  lines="$((from + 1))-$end"
-  win "$check"; check_shown="$shown"; needs="${needs}need=compact.crosscheck $check_shown"$'\n'
-  win "$transcript"
-  check_hint=" The replay is to be cross-checked (the newest part since the previous compaction included): start a sub-agent (an Agent call naming cross-check.md passes the lock, no other) to cross-check lines $lines of $shown by .claude/skills/chat-handoff/reference/cross-check.md, writing $check_shown; then read that file in full.$left_hint$last_hint"
+    [ "$(date +%s)" -lt "$wait_end" ] || break
+    sleep 0.2
+  done
 fi
+
+# The lock of an earlier compaction goes first, with its denial count and the gapless-read state of its file:
+# should the hook end before it writes this one's lock, the session stays free (fail-open).
+rm -f "${gate_dir}/${session}-compact-lock" "${gate_dir}/${session}-compact-lock-denies" \
+  "${gate_dir}/${session}-read-"*"-compact.restore.upto" 2>/dev/null
+
+# The rule files read before the compaction (save-compact-state.sh); used once.
+rules=""; saved=-1; instructed=""; save_file="${gate_dir}/${session}-compact-rules"
+if [ -r "$save_file" ]; then
+  saved=0
+  while IFS= read -r l || [ -n "$l" ]; do
+    l="${l%$'\r'}"
+    case "$l" in instructed=1) instructed=1 ;; lines=*|instructed=*|"") ;; *) rules="$rules$l"$'\n' ;; esac
+  done < "$save_file"
+  rm -f "$save_file" 2>/dev/null
+fi
+[ -n "$root" ] && [ -d "$root" ] || exit 0
+# The report after each cut (lib/cut.sh): a marker the last compaction left stands as its line with done false,
+# before this compaction's restore replaces its file.
+cut_marker="${gate_dir}/${session}-cut-pending"
+# The budget: whole seconds since the hook began; a fifth of it is kept for the list and the end.
+budget="${RESTORE_BUDGET_S:-75}"; [[ $budget =~ ^[0-9]+$ ]] || budget=75
+reserve=$((budget / 5))
+budget_left() { # -> global left, the seconds of the budget not used yet, 0 or more
+  local now=$SECONDS
+  if [ -n "${PLAYBOOK_RESTORE_CLOCK:-}" ]; then now="$(bash -c "$PLAYBOOK_RESTORE_CLOCK" 2>/dev/null | tr -d '\r')"; [[ $now =~ ^[0-9]+$ ]] || now=0; fi
+  left=$((budget - now)); [ "$left" -gt 0 ] || left=0
+}
+hold=""
+if [ -f "$cut_marker" ]; then
+  # A restore before this one that did not run to its end: what lies before its boundary went through none.
+  grep -q '^restore=pending' "$cut_marker" 2>/dev/null && hold=1
+  budget_left; report_s=$((left < 10 ? left : 10)); [ "$report_s" -gt 0 ] || report_s=1
+  # Only a written line drops it; after a failed report this compaction's marker replaces it below, and the old cut
+  # counts as hook ran by the restore trace in the transcript, not as a silent cut.
+  if CLAUDE_PROJECT_DIR="$root" timeout "$report_s" bash "$here/session-state.sh" report --undone --session "$session" \
+    ${transcript:+--transcript "$transcript"} > /dev/null 2>&1; then
+    rm -f "$cut_marker" 2>/dev/null
+  fi
+fi
+# Only files that are there: a read record entry that names no file is no rule.
+kept=""
+while IFS= read -r l; do [ -z "$l" ] || [ ! -e "$root/$l" ] || kept="$kept$l"$'\n'; done <<< "$rules"
+rules="$kept"
+
+state_dir="$root/.agent/state"
+mkdir -p "$state_dir" 2>/dev/null || exit 0
+restore="$state_dir/$session-restore.md"
+# The marker comes first (ww3d/playbook#750): should the hook end before its last step, the cut stands as pending.
+cut_head="cut=compact"; [ "$src" != clear ] || cut_head="cut=clear"$'\n'"predecessor=$hist"
+# The cut's own name and the time of this hook, which its report line carries: the boundary is not written yet.
+cut_id="$(date +%s)-$$-$RANDOM"; cut_at="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
+lines=0; [ -z "$transcript" ] || [ ! -r "$transcript" ] || lines="$(wc -l < "$transcript" | tr -d ' ')"
+rs_fail="" # what this hook could not write, said at its end, each file once
+rs_unwritten() { case ", $rs_fail, " in *", $1, "*) ;; *) rs_fail="${rs_fail:+$rs_fail, }$1" ;; esac; }
+printf '%s\nat=%s\nfrom=%s\ntranscript=%s\nrestore=pending\nstopHolds=0\n' "$cut_head" \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" "$lines" "$transcript" > "$cut_marker" 2>/dev/null \
+  || rs_unwritten "$cut_marker"
+work="$(hook_mktemp -d restore-state 2>/dev/null)" || exit 0
+trap 'rm -rf "$work"' EXIT
+stamp="$(date -u +%Y-%m-%dT%H%MZ 2>/dev/null)" || stamp=""
+
+# shellcheck source=SCRIPTDIR/lib/state.sh
+. "$here/lib/state.sh" 2>/dev/null || exit 0
+note="$prev_note"; from=0; hist_state="$state_dir/${hist:-none}.json"
+if [ -n "$note" ]; then :
+elif ! command -v jq >/dev/null 2>&1; then note="jq is missing, so the transcript was not read"
+elif [ -z "$hist_tx" ] || [ ! -r "$hist_tx" ]; then note="the transcript was not found"; fi
+
+cut_short=""; first=0; short_to="$lines"
+if [ -z "$note" ]; then
+  state_cursor "$hist_state" "$hist_tx" "$hold"; from=$((state_start - 1)); first=$state_start
+  checked=""; checked_at=""; carriers=()
+  if [ -r "$hist_state" ]; then
+    { IFS= read -r checked; IFS= read -r checked_at; } \
+      <<< "$(jq -r '(.checked // ""), (.checkedAt // "")' "$hist_state" 2>/dev/null | tr -d '\r')" || true
+    c_list="$(jq -r '.carriers[]? | select(test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$"))' \
+      "$hist_state" 2>/dev/null | tr -d '\r')"
+    [ -z "$c_list" ] || mapfile -t carriers <<< "$c_list"
+  fi
+  budget_left; avail=$((left - reserve))
+  if [ "$avail" -gt 0 ]; then
+    # The whole read gets two thirds, the read of the last part the rest.
+    state_read_full=$((avail * 2 / 3)); [ "$state_read_full" -gt 0 ] || state_read_full=1
+    state_read_tail=$((avail - state_read_full)); [ "$state_read_tail" -gt 0 ] || state_read_tail=1
+    state_extract_bounded "$hist_tx" "$work/cand.jsonl" "$(state_unexamined_from "$(state_unexamined_mark "$state_dir" "${hist:-$session}")" "$hist_tx")" || note="$state_read_note"
+    [ -z "$state_read_cut" ] || cut_short=1
+  else cut_short=1; note="the budget of $budget s ran out before the transcript was read"; fi
+  from=$((state_start - 1))
+fi
+# A part not read stays for the next save: the cursor line names the first line of this restore.
+if [ -n "$cut_short" ]; then
+  if [ "$state_start" -gt "$first" ] && [ -z "$note" ]; then
+    short_to=$((state_start - 1))
+    state_start_note="${state_start_note%%: *}: from L$first, the restore ran out of time, the history before L$state_start is not read"
+  else state_start_note="${state_start_note%%: *}: from L$first, the restore ran out of time"; fi
+fi
+
+# One step in a shell of its own, ended with all it started when its seconds are over (124).
+restore_timed() { # seconds, function, arguments...
+  local s="$1"; shift
+  # shellcheck disable=SC2016 # $1 belongs to the inner bash
+  timeout "$s" "$BASH" -c "$(declare -p rs_carriers 2>/dev/null)"'
+    . "$1/lib/state.sh"; shift; "$@"' _ "$here" "$@"
+}
+# The forge and the session tool run side by side: the hook has its own time limit (settings.json).
+gather_args=("" 1 "" "")
+[ -n "$note" ] || gather_args=("$hist_tx" "$state_start" "$checked" "$checked_at" ${carriers[@]+"${carriers[@]}"})
+budget_left; avail=$((left - reserve))
+# The match runs against the carrier text of the last save, no forge; the forge's checks only with 20 s left
+# (ww3d/playbook#750, decision 3).
+export STATE_CARRIERS_FILE="$state_dir/ticks/${hist:-$session}/carriers.txt" STATE_GATHER_FORGE=1; rs_skipped=0
+if [ "$avail" -lt 20 ]; then STATE_GATHER_FORGE=0; [ -z "${rs_checked_at:-${checked_at:-}}" ] || rs_skipped=${#carriers[@]}; fi
+if [ "$avail" -gt 0 ]; then
+  export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$root}" STATE_TOOL_TIMEOUT=$((avail > 62 ? 60 : avail > 2 ? avail - 2 : 1))
+  restore_timed "$avail" state_restore_gather "$work" "${gather_args[@]}"; [ $? -ne 124 ] || { cut_short=1; short_to="$lines"; }
+else cut_short=1; short_to="$lines"; fi
+
+# The start order of the session (.agent/brief.md, where its tool writes one) is read again with the rule files.
+brief=""; [ ! -f "$root/.agent/brief.md" ] || brief=".agent/brief.md"
+if [ "$src" = clear ]; then rs_rules="_none carried: /clear ends the read record; read each rule file again in full before the next action of its kind_"
+elif [ -n "$rules" ]; then
+  rs_rules="The read record ended with the compaction; read each file again in full before the next action of its kind."
+elif [ "$saved" -lt 0 ]; then rs_rules="_no save found: the PreCompact hook did not run_"
+else rs_rules="_none: no rule file was read before the compaction_"; fi
+if [ -n "$brief" ]; then
+  rs_rules="$rs_rules"$'\n\n'"The start order ($brief) holds the session's order: read it again in full now."
+fi
+[ -z "$rules$brief" ] || rs_rules="$rs_rules"$'\n\n'"$(printf '%s%s' "$rules" "${brief:+$brief$'\n'}" | sed '/^$/d; s/^/- /')"
+# Did the instruction for the summary arrive (ww3d/playbook#672, decision 5)? The PreCompact hook's last line
+# instructed=1, and the check line of the last save verbatim in the summary of this compaction: one behind a main
+# boundary after both the save's cursor and the last boundary before the last 20 lines; an older one does not count.
+rs_first=""; miss=()
+[ "$src" != compact ] || [ -n "$instructed" ] || miss+=("save-compact-state.sh did not finish: no instructed=1")
+check_line=""
+[ ! -r "$state_dir/$session.json" ] || check_line="$(jq -r '.checkLine // ""' "$state_dir/$session.json" 2>/dev/null | tr -d '\r')"
+check_line="${check_line%% · stale check:*}"
+if [ -n "$check_line" ] && [ -z "$note" ] && [ "$src" = compact ]; then
+  low=$state_cursor_at; [ "$state_cb" -le "$low" ] || low=$state_cb
+  sum_n="$(grep -n -F -e '"isCompactSummary":true' -e '"subtype":"compact_boundary"' "$transcript" 2>/dev/null \
+    | grep -v -F '"isSidechain":true' | awk -F: -v low="$low" '$1 <= low { next }
+      /"isCompactSummary":true/ { if (b) s = $1; next } /"subtype":"compact_boundary"/ { b = 1 } END { print s }')"
+  if [ -z "$sum_n" ]; then
+    rs_first="compaction check: not checkable (no summary in the transcript when this hook ran)"
+  elif ! sed -n "${sum_n}p" "$transcript" | jq -r '.message.content | if type == "array" then map(.text? // "") | join("\n") else . end' \
+      2>/dev/null | grep -q -F -- "$check_line"; then
+    miss+=("the check line of the last save is not in the summary")
+  fi
+fi
+if [ ${#miss[@]} -gt 0 ]; then
+  box="- [ ] compaction instruction did not arrive ($(IFS=';'; printf '%s' "${miss[*]}" | sed 's/;/; /g')) — run bash .claude/hooks/session-state.sh save again"
+  rs_first="$box${rs_first:+$'\n\n'$rs_first}"
+fi
+if [ "$src" = clear ]; then
+  rs_title="Restore after /clear${stamp:+ - $stamp}"
+  rs_lead="Written by restore-compact-state.sh after /clear: the session before it${hist:+ ($hist)} from the cursor of its last save to the end of its transcript, every entry whole. Carry each open box to a carrier or close it with the tool (bash .claude/hooks/ticks.sh close, the line below)."
+else
+  rs_title="Restore after the compaction${stamp:+ - $stamp}"
+  rs_lead='Written by restore-compact-state.sh: from the cursor of the last save to the end of the transcript, every entry whole. It comes before the summary. Carry each open box to a carrier or close it with the tool (bash .claude/hooks/ticks.sh close, the line below).'
+fi
+rs_note="$note"; rs_txnote=""; rs_posts=""; rs_start_note="${state_start_note:-}"
+rs_checked="${checked:-}"; rs_checked_at="${checked_at:-}"; rs_carriers=(${carriers[@]+"${carriers[@]}"})
+rs_steps=""
+if [ -z "$note" ]; then
+  budget_left; avail=$((left - reserve))
+  if [ "$avail" -gt 0 ]; then
+    { grep "${state_step_grep[@]}" -- "$hist_tx" || [ $? -eq 1 ]; } > "$work/steps.jsonl"
+    rs_steps="$(timeout "$avail" jq -nRr "$state_step_jq" < "$work/steps.jsonl" 2>/dev/null)"
+    [ $? -ne 124 ] || { cut_short=1; short_to="$lines"; }
+    rs_steps="${rs_steps//$'\r'/}"
+  else cut_short=1; short_to="$lines"; fi
+fi
+# The box of a restore that ran out of its budget: the first open one, which a save closes.
+incomplete_box() { # -> global rs_incomplete, empty where the restore is whole
+  rs_incomplete=""
+  [ -z "$cut_short" ] || rs_incomplete="- [ ] Restore unvollstaendig (Frist $budget s): L$first-L$short_to nicht abgeglichen — jetzt \`bash .claude/hooks/session-state.sh save\`"
+}
+incomplete_box
+state_restore_render "$work" | mask > "$work/restore.md" 2>/dev/null || rs_unwritten "the whole restore file"
+# The restore file is a list of the tick tool (ww3d/playbook#688); should that fail, the plain file stands without one.
+# A list another call holds is waited for 10 s, within the seconds the list gets (at least 5). After /clear the open
+# boxes of the list the session before it left come along.
+# A mark not moved on is said: the next restore counts these entries again (ww3d/playbook#764).
+state_unexamined="$(state_unexamined_new "$work/cand.jsonl" "$(state_unexamined_mark "$state_dir" "${hist:-$session}")" "$hist_tx" 2>/dev/null)" \
+  || rs_unwritten "the mark of the entries read (the next restore counts them again)"
+# The event of this cut: the uuid of the transcript's last line; a restore built anew for the same stand has the same.
+rs_event="$(tail -n 1 "$transcript" 2>/dev/null | jq -r '.uuid // empty' 2>/dev/null | tr -d '\r')"
+prev_list=""
+if [ "$src" = clear ] && [ -n "$hist" ]; then prev_list="$(CLAUDE_PROJECT_DIR="$root" cutlist_latest "$hist")"; [ -z "$prev_list" ] || prev_list="$(ticks_side "$prev_list")"; fi
+budget_left; list_s=$((left > 5 ? left : 5))
+CLAUDE_PROJECT_DIR="$root" TICKS_LOCK_WAIT=10 STATE_EVENT="$rs_event" state_unexamined="$state_unexamined" rs_title="$rs_title" rs_skipped="$rs_skipped" \
+  restore_timed "$list_s" state_restore_list "$work/restore.md" "$restore" "$session" "$src" \
+  "${hist:-$session}" "$work/open.jsonl" "$work" "$prev_list" 2>/dev/null
+list_rc=$?
+if [ "$list_rc" -ne 0 ]; then
+  # A list that ran out of time leaves the plain file, which then carries the box.
+  if [ "$list_rc" -eq 124 ] && [ -z "$cut_short" ]; then
+    cut_short=1; short_to="$lines"; incomplete_box; state_restore_render "$work" | mask > "$work/restore.md" 2>/dev/null
+  fi
+  restore_plain "$work/restore.md" "$restore" 2>/dev/null || exit 0
+  rm -f "$(ticks_side "${restore%.md}-all.md")"; CLAUDE_PROJECT_DIR="$root" ticks_register "${restore%.md}-all.md" 2>/dev/null
+fi
+n="$(restore_bytes "$restore")"
+if [ "$list_rc" -eq 0 ]; then open="$(CLAUDE_PROJECT_DIR="$root" restore_open_count "$session" "$work" 2>/dev/null)"
+else open="$(CLAUDE_PROJECT_DIR="$root" ticks_count "$session" 2>/dev/null)"; fi
+[[ $open =~ ^[0-9]+$ ]] || open="$(state_restore_open "$restore")"
+# chat.md belongs to the lock too (ww3d/playbook#621): the next answer to the maintainer follows its rules.
+chat_need=""; chat=""
+if [ -f "$root/.agents/rules/chat.md" ]; then win "$root/.agents/rules/chat.md"; chat="$shown"; chat_need="need=chat $chat"$'\n'; fi
 win "$restore"
-# Without the summary yet, the loss check waits for it: require-rule-read.sh runs it on a later call of the
-# lock against these inputs and appends the result to the restore file.
-late=""; loss_inputs="${gate_dir}/${session}-compact-loss-inputs.json"
-rm -f "$loss_inputs" 2>/dev/null
-if [[ $loss == "Loss check: the compaction summary is not in the transcript yet"* && $humans == "["* ]] \
-   && printf '%s\n' "$humans" | mask > "$loss_inputs" 2>/dev/null; then
-  late="loss=pending"$'\n'
+lines=0; [ -z "$transcript" ] || [ ! -r "$transcript" ] || lines="$(wc -l < "$transcript" | tr -d ' ')"
+incomplete=""; [ -z "$cut_short" ] || incomplete="incomplete=$budget"$'\n'
+if [ "$src" = clear ]; then
+  # No boundary follows /clear: the lock carries no line count, so the net for a sub-agent's compaction does not apply;
+  # the transcript keys the valve per turn.
+  printf 'cut=clear\ntranscript=%s\nneed=compact.restore %s\n%s' "$transcript" "$shown" "$chat_need" > "${gate_dir}/${session}-compact-lock" 2>/dev/null \
+    || rs_unwritten "${gate_dir}/${session}-compact-lock"
+  c_saved=false; [ -z "${checked:-}" ] || c_saved=true
+  c_hist='read'; [ -z "$note" ] || c_hist='unreadable'
+  printf 'cut=clear\npredecessor=%s\nat=%s\nfrom=%s\ntranscript=%s\nrestore=%s\nneed=compact.restore\n%s%ssaved=%s\nhistory=%s\nstopHolds=0\n' \
+    "$hist" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" "$lines" "$transcript" "$restore" "${chat:+need=chat$'\n'}" "$incomplete" \
+    "$c_saved" "$c_hist" > "$cut_marker" 2>/dev/null || rs_unwritten "$cut_marker"
+  hint="After /clear: read $shown ($n bytes, at most 10,000; $open open entries) in full with the Read tool before the next step, in one read. It holds, from the cursor of the last save of the session before /clear, the step, the maintainer's newest sentences verbatim and the open entries as lines, the newest first; ${restore%.md}-all.md beside it holds everything whole, messages and helper results included."
+else
+  printf 'from=%s\nto=%s\ntranscript=%s\nneed=compact.restore %s\n%s' "$from" "$lines" "$transcript" "$shown" "$chat_need" \
+    > "${gate_dir}/${session}-compact-lock" 2>/dev/null || rs_unwritten "${gate_dir}/${session}-compact-lock"
+  # The report below gets its own 10 s: the budget of 75 s and these stay under the 90 s of settings.json.
+  report_s=10
+  # The marker of this compaction: pb-hook stop turns it into the report once the restore is done.
+  printf 'cut=compact\ncutId=%s\ncutAt=%s\nat=%s\nfrom=%s\ntranscript=%s\nrestore=%s\nneed=compact.restore\n%s%sstopHolds=0\n' \
+    "$cut_id" "$cut_at" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" "$lines" "$transcript" "$restore" "${chat:+need=chat$'\n'}" \
+    "$incomplete" > "$cut_marker" 2>/dev/null || rs_unwritten "$cut_marker"
+  # The cut's line at once, not free (question 2066): a session that ends before its first turn end leaves no silent
+  # cut. The marker stays; the turn end completes the line. Without jq the turn end writes the bare line.
+  if command -v jq >/dev/null 2>&1; then
+    CLAUDE_PROJECT_DIR="$root" timeout "$report_s" bash "$here/session-state.sh" report --undone --session "$session" \
+      ${transcript:+--transcript "$transcript"} > /dev/null 2>&1 || true
+  fi
+  hint="After the compaction: read $shown ($n bytes, at most 10,000; $open open entries) in full with the Read tool before the next step, in one read. It holds, from the cursor of the last save, the step, the todos, the rule files to read again, the maintainer's newest sentences verbatim and the open entries as lines, the newest first; ${restore%.md}-all.md beside it holds everything whole, messages and helper results included. It comes before the summary."
 fi
-printf 'from=%s\nto=%s\nlines=%s\ntranscript=%s\n%sneed=compact.restore %s\n%s' "$from" "$end" "$lines" "$transcript" "$late" \
-  "$shown" "$needs" > "${gate_dir}/${session}-compact-lock" 2>/dev/null || true
-
-hint="After the compaction: read $shown ($n lines) in full with the Read tool before the next step, in parts with offset and limit where it is too large for one read. It holds verbatim what the summary can lose - the start order, messages of other sessions, the maintainer's inputs, your answers to them, the step, the todos and the rule files to read again - and it comes before the summary. Until that file is read in full, require-rule-read.sh blocks this session's tool calls; a rule file it lists is read again before the next action of its kind.$check_hint"
+both="it is"; [ -z "$chat" ] || { hint="$hint Read $chat in full as well: the next answer to the maintainer follows it."; both="both are"; }
+hint="$hint Until $both read in full, require-rule-read.sh holds this session's tool calls; while a box stays open, pb-hook stop warns at the turn end. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $shown; a tick written by hand counts as open."
 [ -z "$note" ] || hint="$hint Only partly written: $note."
-# The loss check comes last and takes what is left of the 2,000 characters, at most 700: long Windows
-# paths (three of them with the cross-check) may never push the helper's line out of the hint.
-room=$((1998 - ${#hint})); [ "$room" -le 700 ] || room=700
-if [ "$room" -lt 20 ]; then loss=""; elif [ ${#loss} -gt "$room" ]; then loss="${loss:0:$((room - 3))}..."; fi
-[ -z "$loss" ] || hint="$hint $loss"
-loss_masked="$(printf '%s' "$hint" | mask)" && hint="$loss_masked"
-
+# What this hook could not write is said, to the session and to the maintainer (ww3d/playbook#764).
+[ -z "$rs_fail" ] || hint="$hint Not written: $rs_fail."
 printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' \
-  "$(esc "Compact state restored: $shown ($n lines)")" "$(esc "$hint")"
+  "$(esc "Restore written: $shown ($n bytes, $open open entries)${rs_fail:+; not written: $rs_fail}")" "$(esc "$(printf '%s' "$hint" | mask)")"
 exit 0
