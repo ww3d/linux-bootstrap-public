@@ -87,8 +87,9 @@ check_line "changed: another hand's change is a box, the predecessor's own hand-
 check_contains 'posts: without the session tool not checked' 'open posts: not checked' "$hist"
 check_contains 'step: from the predecessor' 'Step: ' "$(cs_sect 'Step and todos' "$f")"
 check_contains 'output: names the file, its bytes and its open entries' 'bytes, at most 10,000; 5 open entries)' "$out"
-check_line 'open entries: the uncarried sentence stands as a line in the read file' \
-  '- K1 human 2026-11-12T1006Z Und vergiss den Kormoranflug-Bericht nicht.' "$(cs_sect 'Open entries' "$f")"
+check_line 'open entries: the uncarried sentence stands as a line in the read file, with its short id' \
+  '- K1 human 2026-11-12T1006Z Und vergiss den Kormoranflug-Bericht nicht.' \
+  "$(cs_sect 'Open entries' "$f" | sed -E 's/^(- K[0-9]+) in-[0-9A-HJKMNP-TV-Z]{8} /\1 /')"
 
 # The lock: both needs, no line count (no boundary follows a switch, so no net drops it); held until both are read.
 lock="$cs_gate/s1-compact-lock"

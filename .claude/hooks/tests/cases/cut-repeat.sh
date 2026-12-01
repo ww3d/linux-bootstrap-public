@@ -77,5 +77,7 @@ rs_carriers=()
 state_restore_list "$r/restore.in" "$st/$sid-restore.md" "$sid" compact "$sid" "$r/many.jsonl" "$r/match"; rc=$?
 expect "  the restore after a compaction writes its list" "0 2000" \
   "$rc $(jq '.keys | length' "$(ticks_side "$state_cut")" | tr -d '\r')"
+present_file '  and the receipt for the hint beside it' "$r/match/receipt.txt"
+expect '  which gives the line of the list' "$(restore_receipt "$state_cut" 0)" "$(restore_receipt "" 0 "$r/match/receipt.txt")"
 
 finish

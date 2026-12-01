@@ -63,6 +63,17 @@ ticks_state_jq='
       // (capture("^[^:]+:(?<u>[0-9a-fA-F]{8}-[0-9a-fA-F-]{27})$") | "\(.u):0") // .) end;
   # Own sentences carry no duty by hand (decision 13): the guard and the count leave them out.
   def own: (.kind // "") | test("^(promise|done|decision|revoke)$");
+  # The short id of a key (ww3d/playbook#750): "in-" and 8 characters of Crockford Base32 from 40 bits of two
+  # polynomial hashes over its normal form, forward and backward, so the old and the new form of a key give the same
+  # id. No process per key; jq counts exactly up to 2^53, each step stays below 2^30.
+  def sid: ((ckey | tostring) | explode) as $c
+    | (reduce $c[] as $x (5381; (. * 33 + $x) % 16777213)) as $a
+    | (reduce ($c | reverse)[] as $x (7; (. * 131 + $x) % 16777259)) as $b
+    | (($b % 1048576) * 1048576 + ($a % 1048576)) as $v
+    | "in-" + ([range(7; -1; -1) | (($v / pow(2; 5 * .)) | floor) % 32
+        | "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[.:(. + 1)]] | join(""));
+  # An input open through three cuts that no stage closed: open, without a duty, counted as openOld.
+  def aged: .old != null;
   def latest_change($b; $created): [$b.changes[]?.at | select(. != null) | sub("[.][0-9]+Z$"; "Z")] | max // ($b.at // $created);
   def fits($b; $created): if .how == "done" then (.evidence.ok == true and ((.evidence.at // .at) | sub("[.][0-9]+Z$"; "Z")) > latest_change($b; $created))
     elif .how == "read" then ((.ids | sort) == ([$b.changes[]?.id] | sort) and ((.sentence // "") | length) > 0)
@@ -153,7 +164,7 @@ ticks_ledger_def="$ticks_state_jq"'
         | .led[$c] = {raw: $b, how: $how[$b.id], created: $l.created, list: $f, n: $l.cut});
   def ledger_done: .led | map_values(if has("raw") then .raw as $b | {key: $b.key, id: $b.id, kind: ($b.kind // null),
       state: $b.state, how, at: (($b.at // .created) | stamp), text: (($b.core // $b.title) | gsub("[\t\r\n]"; " ")),
-      list, n, hops: ($b.hops // 0), own: ($b | own)} else . end);
+      list, n, hops: ($b.hops // 0), own: ($b | own), old: ($b.old // null)} else . end);
   def ledger($start; $dir):
     reduce inputs as $l ({led: $start, ck: {}}; ledger_add($l; $l | with_state; $dir + input_filename)) | ledger_done;
   def ledger($start): ledger($start; "");'
@@ -212,18 +223,68 @@ ticks_ledger_file() { # file, session [, all]: the ledger into the file, its lin
   ticks_ledger_lists "$2" "${3:-}"
   if [ ${#ticks_ledger_in[@]} -eq 0 ]; then echo '{}' > "$1"; else ticks_jq_fold ticks_ledger_in "$ticks_ledger_jq" . -n > "$1"; fi
 }
-# The open entries of a session, each key once: with own, only own sentences, else every entry with a duty.
-ticks_count() { # session [, own]
-  local own=false; [ -z "${2:-}" ] || own=true
-  ticks_ledger "$1" "" "[.[] | select(.state == \"open\" and .own == $own)] | length"
+# The open entries of a session, each key once: with own (1), only own sentences; with old, only the old open inputs
+# (ww3d/playbook#750); else every entry with a duty, the old ones left out.
+# shellcheck disable=SC2016 # jq text, not shell
+ticks_open_jq='def pick($m): .state == "open" and (if $m == "old" then .old != null else .old == null and .own == ($m != "") end);'
+ticks_count() { # session [, own (1) or old]
+  ticks_ledger "$1" "" "$ticks_open_jq [.[] | select(pick(\"${2:-}\"))] | length"
 }
-# One line per open entry of the newest list, newest first: "<id> <kind> <UTC> <text, at most 140 bytes>".
-ticks_pending() { # session, own (''|1), limit ('' all), offset
-  ticks_ledger "$1" | jq -r --arg own "${2:-}" --arg lim "${3:-}" --argjson off "${4:-0}" '
+# One line per open entry of the newest list, newest first: "<id> <short id> <kind> <UTC> <text, at most 140 bytes>".
+ticks_pending() { # session, own (1) or old (''|1|old), limit ('' all), offset
+  ticks_ledger "$1" | jq -r --arg m "${2:-}" --arg lim "${3:-}" --argjson off "${4:-0}" "$ticks_state_jq $ticks_open_jq"'
     def cut($b): if utf8bytelength <= $b then . else .[0:$b] | until(utf8bytelength <= $b - 3; .[0:-1]) + "..." end;
-    [.[] | select(.state == "open" and .own == ($own != ""))] | sort_by((.at // ""), (.id | ltrimstr("K") | tonumber? // 0)) | reverse
+    [.[] | select(pick($m))] | sort_by((.at // ""), (.id | ltrimstr("K") | tonumber? // 0)) | reverse
     | .[$off:] | (if $lim == "" then . else .[0:($lim | tonumber)] end)[]
-    | "\(.id) \(.kind // "-") \(.at // "-") \(.text | cut(140))"' | tr -d '\r'
+    | "\(.id) \(.key | sid) \(.kind // "-") \(.at // "-") \(.text | cut(140))"' | tr -d '\r'
+}
+# n random lines of the session's expired.md, for the weekly sample (ww3d/playbook#750, decision 9 A2).
+ticks_sample_expired() { # session, n
+  local f; f="$(cutlist_dir "$1")/expired.md"
+  [ -r "$f" ] || { echo "no expired.md for $1: $f" >&2; return 2; }
+  grep '^- ' "$f" | tr -d '\r' | shuf -n "$2"
+}
+
+# --- the event log: one line per transition of an entry, appended, never rewritten (ww3d/playbook#750, decision 16) --
+# <list folder>/events.jsonl beside the lists of a cut: {v, key (the normal form, the same over switch, takeover and
+# revive), id (its short id), seat, session, kind, utc, text, state, evidence, cutId, list}. state is created, taken,
+# backfilled, closed (evidence.how: done, read, released; evidence.kind: carrier with pair id or exact, settled, or the
+# reference), expired, old, unchecked, uncheckable or reopened. cutId names the compaction's line in cuts.jsonl
+# (TICKS_CUT_ID), null for a save; list names the list of the transition.
+# shellcheck disable=SC2016 # jq text, not shell
+ticks_events_def="$ticks_state_jq"'
+  def ev($b; $state; $evidence; $utc):
+    {v: 1, key: ($b.key | ckey), id: ($b.key | sid), seat: ($b.seat // null), session: $sess, kind: ($b.kind // null),
+     utc: $utc, text: (($b.core // $b.title // "") | gsub("[\r\n]+"; " ") | .[0:400]), state: $state,
+     evidence: $evidence, cutId: (if $cut == "" then null else $cut end), list: $list};
+  # The journal entries after seq $from, each as its transition.
+  def ev_journal($from): (reduce .boxes[] as $b ({}; .[$b.id] = $b)) as $by
+    | .journal[] | select((.seq // 0) > $from) | . as $j | $by[$j.box] as $b | select($b != null)
+    | ev($b; (if .how == "reopened" or .how == "expired" or .how == "unchecked" or .how == "uncheckable" then .how
+              else "closed" end);
+        ({how} + (.evidence // {}) + (if .ref != null then {ref} else {} end) + (if .reason != null then {reason} else {} end));
+        (.at // $now));'
+# The list folder of a side list of a cut (ticks/<session>/cut-<n>.json), nothing for any other list.
+ticks_events_dir() { # side list
+  case "$1" in */.agent/state/ticks/*/cut-*.json) printf '%s' "${1%/*}" ;; esac
+}
+# Appends the transitions of the journal after seq <from> of a side list of a cut to its events.jsonl. A line that
+# cannot be appended is said: the entry stands closed in its list without its event.
+ticks_events_after() { # side list, from seq
+  local d; d="$(ticks_events_dir "$1")"; [ -n "$d" ] || return 0
+  jq -c --argjson from "$2" --arg sess "${d##*/}" --arg cut "${TICKS_CUT_ID:-}" --arg list "$(basename "${1%.json}")" \
+    --arg now "$(ticks_now)" "$ticks_events_def"' ev_journal($from)' "$1" | tr -d '\r' >> "$d/events.jsonl" \
+    || { echo "cannot write $d/events.jsonl" >&2; return 2; }
+}
+ticks_journal_max() { jq '.journal | map(.seq) | max // 0' "$1" 2>/dev/null | tr -d '\r'; } # side list
+# What the event log of a session alone says: the entries not ended (forwarded) and the open ones among them, each
+# key by its last line; the ledger of the lists gives the same (tests/cases/old-open.sh).
+ticks_events_balance() { # session
+  local f; f="$(cutlist_dir "$1")/events.jsonl"
+  [ -r "$f" ] || { echo '{"forwarded":0,"open":0}'; return 0; }
+  jq -n -c 'reduce inputs as $e ({}; .[$e.key] = $e.state)
+    | [.[] | select(. != "closed" and . != "expired")] | {forwarded: length,
+      open: map(select(. != "unchecked" and . != "uncheckable")) | length}' "$f" | tr -d '\r'
 }
 
 # Register a list for the guard while it has an open box; drop it when none is left. The entry is named by a hash of
@@ -267,11 +328,14 @@ ticks_open() { # view, spec file [, the side list it replaces]
       boxes: [.boxes | to_entries[] | (.key + 1) as $n | .value | {id: "K\($n)", key: (.key // .title), title,
         carriers: (.carriers // []), lines: (.lines // []), closeWith: (.closeWith // null),
         changes: [(.changes // []) | to_entries[] | .value + {id: "K\($n).\(.key + 1)"}], uncheckable}
-        + ({rule, core, at, kind, event, section, judged, hops, answer} | with_entries(select(.value != null)))
-        # The seat a box was opened in, kept on its way on; a message its delivery number (decision 16).
-        + (if .seat != null then {seat} elif (.hops // 0) == 0 and $seat != "" then {seat: $seat} else {} end)
+        + ({rule, core, at, kind, event, section, judged, hops, answer, old} | with_entries(select(.value != null)))
+        # The seat a box was opened in, kept on its way on; a message its delivery number (decision 16). A box
+        # carried from before them gets the seat of the list it stands in now and its number from its text, marked
+        # for its event.
+        + (if .seat != null then {seat} elif $seat != "" then {seat: $seat} + (if (.hops // 0) > 0 then {backfill: true} else {} end)
+           else {} end)
         + ((.dlv // (if .kind == "message" then [(.title // ""), (.core // "") | scan("dlv_[0-9A-Za-z]+")] | first else null end))
-          as $d | if $d != null then {dlv: $d} else {} end)],
+          as $d | if $d == null then {} else {dlv: $d} + (if .dlv == null and (.hops // 0) > 0 then {backfill: true} else {} end) end)],
       journal: []}
     | with_entries(select(.value != null))
     | ($old[0] // {boxes: [], journal: []}) as $o
@@ -340,6 +404,15 @@ ticks_transcript_call() { # box id
 # Does the text hold the core of a box? The finder of session-state.sh save (state_match in lib/state.sh): the whole
 # normal form of the core inside one line of the text. Unlike save, any length counts: a reference named for a box is
 # its evidence, not a guess among all carriers (ww3d/playbook#750). Exit 0 found, 1 not found or no core, 2 failed.
+# The id of a box - its short id or its delivery number - as a whole word in a text: exit 0 found, 1 not.
+ticks_id_found() { # text, box JSON
+  local i
+  while IFS= read -r i; do
+    [ -n "$i" ] || continue
+    printf '%s' "$1" | grep -qE "(^|[^A-Za-z0-9_-])${i}([^A-Za-z0-9_]|$)" && return 0
+  done <<< "$(printf '%s' "$2" | jq -r "$ticks_state_jq"' (.key | sid), (.dlv // empty)' 2>/dev/null | tr -d '\r')"
+  return 1
+}
 ticks_core_found() { # text, core
   local d out
   [ -n "$(printf '%s' "$2" | tr -d '[:space:]')" ] || return 1
@@ -392,7 +465,10 @@ ticks_norm_sentence() { printf '%s' "$1" | tr -s '[:space:]' ' ' | sed -E 's/^ /
 
 # Append one journal entry (JSON object without seq) and write the list.
 ticks_journal() { # side list, entry JSON
-  jq --argjson e "$2" '.journal += [$e + {seq: ((.journal | map(.seq) | max // 0) + 1)}]' "$1" | ticks_write "$1"
+  # Its transition goes to the event log; a line not appended is said there, the closing stands.
+  local q; q="$(ticks_journal_max "$1")"
+  jq --argjson e "$2" '.journal += [$e + {seq: ((.journal | map(.seq) | max // 0) + 1)}]' "$1" | ticks_write "$1" || return 2
+  ticks_events_after "$1" "${q:-0}" || true
 }
 
 # close <K> erledigt <ref> | gelesen <ids> <sentence> | ungeprueft <reason>. Exit 0 closed, 1 refused, 2 usage or
@@ -430,8 +506,12 @@ ticks_close() { # view, box id, how, arguments...
         # A box no carrier held (decision 2, point 10): the evidence counts when it holds the box's core.
         verdict="$(resolve_core_evidence "$1" "$after" "$now")"; rc=$?
         if [ "$rc" -eq 0 ]; then
-          ticks_core_found "$(printf '%s' "$verdict" | jq -r .text)" "$core"; case $? in
-            0) verdict="$(printf '%s' "$verdict" | jq -c 'del(.text)')" ;;
+          # Its id - delivery number or short id - in the evidence closes it as its core does
+          # (ww3d/playbook#750, q2129-12 a).
+          local ev_text pair=exact; ev_text="$(printf '%s' "$verdict" | jq -r .text)"
+          ticks_id_found "$ev_text" "$box" && pair=id
+          { [ "$pair" = id ] || ticks_core_found "$ev_text" "$core"; }; case $? in
+            0) verdict="$(printf '%s' "$verdict" | jq -c --arg p "$pair" 'del(.text) | .pair = $p')" ;;
             1) verdict="$(resolve_refuse "the core of $id is not in $(printf '%s' "$verdict" | jq -r .ref | tr -d '\r'): $core")"; rc=1 ;;
             *) echo "the core of $id was not compared" >&2; return 2 ;;
           esac
@@ -499,11 +579,13 @@ ticks_close() { # view, box id, how, arguments...
 # Reopen a box with one more change (kind, what) so that reading it again needs that change named.
 ticks_reopen() { # side list, box id, kind, text, server id
   local side="$1" now; now="$(ticks_now)"
+  local q; q="$(ticks_journal_max "$side")"
   jq --arg id "$2" --arg k "$3" --arg x "$4" --arg s "$5" --arg now "$now" '
     (.boxes | map(.id) | index($id)) as $i
     | .boxes[$i].changes += [{id: "\($id).\(.boxes[$i].changes | length + 1)", carrier: null, kind: $k, serverId: $s, at: $now, author: null, first: $x}]
     | .journal += [{seq: ((.journal | map(.seq) | max // 0) + 1), box: $id, how: "reopened", reason: "\($k): \($x)", at: $now, by: "tool"}]' "$side" \
-    | ticks_write "$side"
+    | ticks_write "$side" || return 2
+  ticks_events_after "$side" "${q:-0}" || true
 }
 
 # view -> exit 0 every box closed, 1 one open, 2 list not readable or not replaced, 3 a source not reachable
@@ -585,7 +667,7 @@ ticks_check() {
 ticks_guard_jq='with_state | (.boxes | map(.id)) as $ids
   | ([$v | split("\n")[] | capture("^- [[].[]] (?<id>K[0-9]+) ").id] | unique) as $marked
   | ([$marked[] | . as $x | select(($ids | index($x)) == null) | "\(.) (mark by hand, the side list has no such box)"]
-     + [.boxes[] | select(.state == "open" and (own | not)) | "\(.id) \(.title)"])[]'
+     + [.boxes[] | select(.state == "open" and (own | not) and (aged | not)) | "\(.id) \(.title)"])[]'
 ticks_guard_lines() { # view -> one line per open box on stdout
   local side; side="$(ticks_side "$1")"
   if [ ! -f "$side" ]; then printf '? side list missing: %s\n' "$side"; return 0; fi

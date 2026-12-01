@@ -59,7 +59,7 @@ expect 'the same save without the break: exit 0, the cursor on L3' '0 3' "$rc $(
 human 'Der dritte Satz Kormoran kommt nach der Sicherung.' >> "$t"; lg_compact "$p" lgk "$t"
 lg_restore "$p" lgk "$t" "$lgjq:$PATH"
 expect 'restore with the break: the self-check is its first open entry' self-check \
-  "$(lg_sect 'Open entries' "$(lg_rfile "$p" lgk)" | grep -m 1 '^- K' | cut -d' ' -f3)"
+  "$(lg_sect 'Open entries' "$(lg_rfile "$p" lgk)" | grep -m 1 '^- K' | cut -d' ' -f4)"
 lv="$(sed -n 's/^List of this cut: \(.*\) - close its boxes there.*$/\1/p' "$(lg_rfile "$p" lgk)" | tr -d '\r')"
 check_contains "  the restore's list carries the break for its line in cuts.jsonl" 'coverage: ' \
   "$(jq -r '.check | if type == "array" then .[] else . end' "${lv%.md}.json" 2>/dev/null | tr -d '\r')"
@@ -94,5 +94,50 @@ k="$(jq -r '.boxes[] | select(.kind == "human") | .key' "$l" | tr -d '\r')"
 jq --arg k "$s:${k%%:*}" '.boxes += [{id: "K99", key: $k, title: "t", core: "Satz Bergfinkenschwarm eins ohne Traeger.",
   kind: "human"}]' "$l" > "$l.tmp" && mv -f "$l.tmp" "$l"
 expect 'count: the old key <session>:<uuid> and <uuid>:human:0 count once' 1 "$(lg_ticks "$p" count --session "$s")"
+
+echo "== the handover passes each failure on, and replaces a file a reader holds (ww3d/playbook#750) =="
+lg_proj hand; t="$fix/lg-hand.jsonl"; fresh
+{ human 'Bitte den Reiher-Bericht heute pruefen.'; said 'Gut.'; } > "$t"
+lg_save "$p" lgh "$t" --carrier ww3d/demo#50; lg_compact "$p" lgh "$t"
+lg_hint() { # PATH -> the restore's hint after a compaction
+  printf 'instructed=1\n' > "$cs_gate/lgh-compact-rules"
+  restore_event lgh "$t" | TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$p" PATH="$1" "$BASH" "$restore_cs" 2>&1
+}
+# The restore file of an earlier cut stands and a reader holds it open while the new one replaces it.
+printf '# Restore of an earlier cut\n' > "$(lg_rfile "$p" lgh)"
+exec 9< "$(lg_rfile "$p" lgh)"
+o="$(lg_hint "$PATH")"
+exec 9<&-
+check_not_contains 'restore.md a reader holds open (Windows): the file of the earlier cut is replaced' 'Restore of an earlier cut' "$(cat "$(lg_rfile "$p" lgh)")"
+expect 'restore.md a reader holds open is replaced (Windows): the hint names no failure' '' "$(grep -o 'Handover not checked[^.]*' <<< "$o")"
+check_contains '  and carries the receipt' 'Handover ok: ' "$o"
+expect '  the file handed over is the one the receipt measured' "$(sha256sum < "$(lg_rfile "$p" lgh)" | cut -d ' ' -f 1)" \
+  "$(jq -r .handedSha256 "$(printf '%s\n' "$p"/.agent/state/ticks/lgh/cut-*.json | sort -V | tail -n 1)" | tr -d '\r')"
+stub="$fix/lg-stub-sha"; mkdir -p "$stub"; printf '#!/usr/bin/env bash\nexit 1\n' > "$stub/sha256sum"; chmod +x "$stub/sha256sum"
+lg_compact "$p" lgh "$t"
+check_contains 'no SHA-256 of the file: the hint says the list failed and the plain file went over' \
+  'Handover not checked: the list of this cut failed (exit 2), the plain file was handed over' "$(lg_hint "$stub:$PATH")"
+stub="$fix/lg-stub-mv"; mkdir -p "$stub"
+cat > "$stub/mv" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *-restore.md.tmp*) [ -e "$stub/once" ] || { : > "$stub/once"; exit 1; } ;; esac
+exec "$(command -v mv)" "\$@"
+STUB
+chmod +x "$stub/mv"
+lg_compact "$p" lgh "$t"
+check_contains 'restore.md cannot be replaced: the hint says the list failed and the plain file went over' \
+  'Handover not checked: the list of this cut failed (exit 2), the plain file was handed over' "$(lg_hint "$stub:$PATH")"
+stub="$fix/lg-stub-mv2"; mkdir -p "$stub"
+cat > "$stub/mv" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *-restore.md.tmp*) exit 1 ;; esac
+exec "$(command -v mv)" "\$@"
+STUB
+chmod +x "$stub/mv"
+lg_compact "$p" lgh "$t"
+o="$(lg_hint "$stub:$PATH")"
+check_contains 'neither the list nor the plain file in place: the hint says the restore was not written' \
+  'Restore not written: ' "$o"
+check_contains '  and names the whole stand to read instead' 'lgh-restore-all.md in full instead' "$o"
 
 finish

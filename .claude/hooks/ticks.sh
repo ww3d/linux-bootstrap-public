@@ -11,13 +11,18 @@
 #         bash ticks.sh close <id> ungeprueft <reason> [--list <list.md>]
 #         bash ticks.sh check [<list.md>]   (exit 3 when a source was not reachable)
 #         bash ticks.sh guard [--list <list.md>]
-#         bash ticks.sh count [--own] [--session <id>]
-#         bash ticks.sh pending [--own] [--limit <n>] [--offset <n>] [--session <id>]
+#         bash ticks.sh count [--own | --old] [--session <id>]
+#         bash ticks.sh pending [--own | --old] [--limit <n>] [--offset <n>] [--session <id>]
+#         bash ticks.sh sample --expired [<n>] [--session <id>]
 #         bash ticks.sh legacy-check <list.md> [--at <UTC>]
 #   open          a new list from a spec (lib/ticks.sh, ticks_open); registered for the guard while a box is open
 #   count         the one number "open" of a session: its open entries, each key once; own sentences (promise,
-#                 done, decision, revoke) carry no duty and count only with --own (ww3d/playbook#750)
-#   pending       the same entries, one line each, newest first: <id> <kind> <UTC> <text, at most 140 bytes>
+#                 done, decision, revoke) carry no duty and count only with --own (ww3d/playbook#750); inputs open
+#                 through three cuts that no stage closed ("old open") carry none either and count only with --old
+#   pending       the same entries, one line each, newest first: <id> <short id> <kind> <UTC> <text, at most 140 bytes>;
+#                 the short id (in-XXXXXXXX) at a carrier closes the entry at the next save
+#   sample        n random lines of the session's expired.md (default 20): key, UTC, kind and text, for the weekly
+#                 sample of what expired
 #   --session     default: CLAUDE_CODE_SESSION_ID
 #   close         the only way to close a box; at most three per tool call of the session or a helper; the ref is
 #                 owner/repo#N, its URL, a comment URL, owner/repo@sha or qNNN
@@ -47,7 +52,7 @@ here="${BASH_SOURCE[0]%/*}"
 # shellcheck source=SCRIPTDIR/lib/ticks.sh
 . "$here/lib/ticks.sh"
 
-usage() { sed -n '8,41p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '8,46p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # The one registered list, when no --list names one; a list registered under two spellings of its path is one.
 pick_list() {
@@ -67,12 +72,16 @@ pick_list() {
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 list=""; args=(); at=(); own=""; limit=""; offset=0; session="${CLAUDE_CODE_SESSION_ID:-}"
-counting=""; case "$cmd" in count|pending) counting=1 ;; esac
+counting=""; case "$cmd" in count|pending|sample) counting=1 ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --list) list="${2:-}"; shift 2 || { usage >&2; exit 2; } ;;
-    # Only count and pending know these: elsewhere they stay words, of a reason for one.
-    --own) if [ -n "$counting" ]; then own=1; else args+=("$1"); fi; shift ;;
+    # Only count and pending know these: elsewhere they stay words, of a reason for one. One of them at a time.
+    --own|--old)
+      if [ -z "$counting" ] || [ "$cmd" = sample ]; then args+=("$1"); shift; continue; fi
+      m="${1#--}"; [ "$m" != own ] || m=1
+      [ -z "$own" ] || [ "$own" = "$m" ] || { usage >&2; exit 2; }
+      own="$m"; shift ;;
     --session|--limit|--offset)
       if [ -z "$counting" ]; then args+=("$1"); shift; continue; fi
       case "$1" in --session) session="${2:-}" ;; --limit) limit="${2:-}" ;; --offset) offset="${2:-}" ;; esac
@@ -126,8 +135,13 @@ case "$cmd" in
   count|pending)
     if [ ${#args[@]} -ne 0 ] || ! [[ $session =~ ^[A-Za-z0-9_.-]+$ ]] || ! [[ $offset =~ ^[0-9]+$ ]] \
       || ! [[ $limit =~ ^[0-9]*$ ]]; then usage >&2; exit 2; fi
-    if [ "$cmd" = count ]; then n="$(ticks_count "$session" "$own")"; [[ $n =~ ^[0-9]+$ ]] || exit 2; echo "$n"
-    else ticks_pending "$session" "$own" "$limit" "$offset"; fi ;;
+    if [ "$cmd" = pending ]; then ticks_pending "$session" "$own" "$limit" "$offset"; exit; fi
+    n="$(ticks_count "$session" "$own")"; [[ $n =~ ^[0-9]+$ ]] || exit 2; echo "$n" ;;
+  sample)
+    # sample --expired [<n>]: the only source so far is expired.md.
+    if [ "${args[0]:-}" != --expired ] || [ ${#args[@]} -gt 2 ] || ! [[ ${args[1]:-20} =~ ^[1-9][0-9]*$ ]] \
+      || ! [[ $session =~ ^[A-Za-z0-9_.-]+$ ]]; then usage >&2; exit 2; fi
+    ticks_sample_expired "$session" "${args[1]:-20}" ;;
   legacy-check)
     if [ ${#args[@]} -ne 1 ] || [ ! -r "${args[0]}" ]; then usage >&2; exit 2; fi
     ticks_legacy_check "${args[0]}" ${at[@]+"${at[@]}"} ;;

@@ -27,7 +27,9 @@ unchecked box too, stands again in the list of the next cut, at the successor as
 turn end without progress the tool passes the rest on (`weitergereicht`) itself and reports the cut red. A
 set-aside sentence of the maintainer reaches the maintainer as a purple card. Own sentences (promise, done,
 decision, revoke) carry no duty by hand: they raise no warning and count only with `--own`; open through three cuts,
-the tool lets them expire into `expired.md`. `save` ends with exit 0 once coverage and balance hold, open entries or
+the tool lets them expire into `expired.md`. An input open through three cuts that no carrier holds and no own later
+rc call settled turns old open: no duty, counted only with `--old`. Each entry shows a short id (`in-` and eight
+characters); written at a carrier, it closes the entry at the next save. `save` ends with exit 0 once coverage and balance hold, open entries or
 not; exit 4 names the break of its self-check and leaves the cursor. For a session kind with `atMark:
 compact`, `save` checks the state of every reference in
 the pairs and open boxes itself; a helper then checks the pair file `.agent/state/<session>-pairs.md` with

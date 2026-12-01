@@ -93,15 +93,26 @@ fi
 if [ "$src" = startup ]; then
   succ="$root/.agent/succession.json"
   [ -n "$root" ] && [ -f "$succ" ] && [ ! -e "$root/.agent/state/$session-succession.done" ] || exit 0
-  out="$(CLAUDE_PROJECT_DIR="$root" timeout 80 bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
+  # The full restore gets its share of the hook's 90 s; where it does not end, the minimum file from the predecessor's
+  # newest list stands before 80 s (ww3d/playbook#750, decision 19), never no file.
+  full_s="${RESTORE_SWITCH_FULL_S:-65}"; t0=$SECONDS
+  out="$(CLAUDE_PROJECT_DIR="$root" timeout "$full_s" bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
     ${transcript:+--transcript "$transcript"} 2>&1)"; rc=$?
   win "$succ"
   if [ "$rc" -eq 0 ]; then
     sys="Restore after the switch written: ${out%%$'\n'*}"
     ctx="This session succeeds the predecessor $shown names. $out"
   else
-    sys="Restore after the switch not written (exit $rc)"
-    ctx="This session succeeds the predecessor $shown names, but its restore file was not written (exit $rc): $out Run bash .claude/hooks/session-state.sh restore --succession .agent/succession.json, or name why the file does not apply with bash .claude/hooks/session-state.sh restore --none \"<reason>\"."
+    why="the full restore ended with exit $rc after $((SECONDS - t0)) s$([ "$rc" -ne 124 ] || echo " (its limit of $full_s s)")"
+    min="$(CLAUDE_PROJECT_DIR="$root" timeout 12 bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
+      --minimum "$why" ${transcript:+--transcript "$transcript"} 2>&1)"; mrc=$?
+    if [ "$mrc" -eq 0 ]; then
+      sys="Restore after the switch: minimum file written, $why"
+      ctx="This session succeeds the predecessor $shown names; $why, so only the minimum file stands. $min"
+    else
+      sys="Restore after the switch not written ($why; the minimum file: exit $mrc)"
+      ctx="This session succeeds the predecessor $shown names, but its restore file was not written ($why): $out; the minimum file: $min Run bash .claude/hooks/session-state.sh restore --succession .agent/succession.json, or name why the file does not apply with bash .claude/hooks/session-state.sh restore --none \"<reason>\"."
+    fi
   fi
   printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' \
     "$(esc "$(printf '%s' "$sys" | mask)")" "$(esc "$(printf '%s' "$ctx" | mask)")"
@@ -330,7 +341,7 @@ prev_list=""
 if [ "$src" = clear ] && [ -n "$hist" ]; then prev_list="$(CLAUDE_PROJECT_DIR="$root" cutlist_latest "$hist")"; [ -z "$prev_list" ] || prev_list="$(ticks_side "$prev_list")"; fi
 budget_left; list_s=$((left > 5 ? left : 5))
 CLAUDE_PROJECT_DIR="$root" TICKS_LOCK_WAIT=10 STATE_EVENT="$rs_event" state_unexamined="$state_unexamined" rs_title="$rs_title" rs_skipped="$rs_skipped" \
-  restore_timed "$list_s" state_restore_list "$work/restore.md" "$restore" "$session" "$src" \
+  TICKS_CUT_ID="$cut_id" restore_timed "$list_s" state_restore_list "$work/restore.md" "$restore" "$session" "$src" \
   "${hist:-$session}" "$work/open.jsonl" "$work" "$prev_list" 2>/dev/null
 list_rc=$?
 if [ "$list_rc" -ne 0 ]; then
@@ -338,13 +349,24 @@ if [ "$list_rc" -ne 0 ]; then
   if [ "$list_rc" -eq 124 ] && [ -z "$cut_short" ]; then
     cut_short=1; short_to="$lines"; incomplete_box; state_restore_render "$work" | mask > "$work/restore.md" 2>/dev/null
   fi
-  restore_plain "$work/restore.md" "$restore" 2>/dev/null || exit 0
+  if ! restore_plain "$work/restore.md" "$restore" 2>/dev/null; then
+    # No restore file to read: the session hears it and where the stand lies, instead of a silent start.
+    all="${restore%.md}-all.md"; [ -f "$all" ] || all="$state_dir/${hist:-$session}-save.md"; win "$all"
+    printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' \
+      "$(esc "Restore not written: $restore")" "$(esc "$(printf 'After the compaction: the restore file %s was not written (the list of this cut failed with exit %s and the plain file could not be put in place). Read %s in full instead before the next step; it holds the stand.' "$restore" "$list_rc" "$shown" | mask)")"
+    exit 0
+  fi
   rm -f "$(ticks_side "${restore%.md}-all.md")"; CLAUDE_PROJECT_DIR="$root" ticks_register "${restore%.md}-all.md" 2>/dev/null
 fi
 n="$(restore_bytes "$restore")"
 if [ "$list_rc" -eq 0 ]; then open="$(CLAUDE_PROJECT_DIR="$root" restore_open_count "$session" "$work" 2>/dev/null)"
 else open="$(CLAUDE_PROJECT_DIR="$root" ticks_count "$session" 2>/dev/null)"; fi
 [[ $open =~ ^[0-9]+$ ]] || open="$(state_restore_open "$restore")"
+# The handover receipt (ww3d/playbook#750): bytes, captured of read, balance, open, oldest; from the list of the cut.
+receipt="Handover not checked: the list of this cut failed (exit $list_rc), the plain file was handed over"
+if [ "$list_rc" -ne 0 ]; then :
+elif [ -s "$work/receipt.txt" ]; then receipt="$(restore_receipt "" "$open" "$work/receipt.txt")"
+else receipt="$(CLAUDE_PROJECT_DIR="$root" restore_receipt "$(cutlist_of "$restore")" "$open" 2>/dev/null)"; fi
 # chat.md belongs to the lock too (ww3d/playbook#621): the next answer to the maintainer follows its rules.
 chat_need=""; chat=""
 if [ -f "$root/.agents/rules/chat.md" ]; then win "$root/.agents/rules/chat.md"; chat="$shown"; chat_need="need=chat $chat"$'\n'; fi
@@ -379,6 +401,7 @@ else
   fi
   hint="After the compaction: read $shown ($n bytes, at most 10,000; $open open entries) in full with the Read tool before the next step, in one read. It holds, from the cursor of the last save, the step, the todos, the rule files to read again, the maintainer's newest sentences verbatim and the open entries as lines, the newest first; ${restore%.md}-all.md beside it holds everything whole, messages and helper results included. It comes before the summary."
 fi
+[ -z "$receipt" ] || hint="$hint $receipt."
 both="it is"; [ -z "$chat" ] || { hint="$hint Read $chat in full as well: the next answer to the maintainer follows it."; both="both are"; }
 hint="$hint Until $both read in full, require-rule-read.sh holds this session's tool calls; while a box stays open, pb-hook stop warns at the turn end. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $shown; a tick written by hand counts as open."
 [ -z "$note" ] || hint="$hint Only partly written: $note."

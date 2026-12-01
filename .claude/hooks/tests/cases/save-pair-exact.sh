@@ -76,6 +76,23 @@ check_not_contains 'lines: and no pair' 'Tabelle der Faelle' "$pairs"
 expect 'kinds: every pair line names id or exact' 0 "$(grep -c -v -E ' => [^ ]+ [(](id|exact)[)]: ' <<< "$pairs")"
 check_not_contains 'channel: the further channel was read' 'further channel: not checked' "$out"
 
+echo "== session-state.sh save: the short id of an entry at a carrier closes it at the next save (ww3d/playbook#750) =="
+tx="$fix/ss41.jsonl"; fresh
+{ sent dlv_short41 'Bitte die Tabelle der Laeufe vom Abend nachtragen und mir den Stand melden.'; } > "$tx"
+body ww3d_playbook_41 "## Open points
+- noch nichts"
+SS_SESSION=ss41 save --carrier ww3d/playbook#41 --transcript "$tx"
+sid="$(cd "$proj" && CLAUDE_PROJECT_DIR="$proj" bash "$hooks/ticks.sh" pending --session ss41 | grep -F 'Tabelle der Laeufe' \
+  | grep -oE 'in-[0-9A-HJKMNP-TV-Z]{8}' | head -n 1)"
+expect 'short: pending names the entry with its short id' 1 "$(grep -c '^in-' <<< "$sid")"
+body ww3d_playbook_41 "## Open points
+- ${sid} ist hier eingetragen, die Tabelle folgt mit dem Lauf."
+SS_SESSION=ss41 save --carrier ww3d/playbook#41 --transcript "$tx"
+expect 'short: the entry is closed by its id at the carrier' 0 \
+  "$(cd "$proj" && CLAUDE_PROJECT_DIR="$proj" bash "$hooks/ticks.sh" count --session ss41)"
+check_contains 'short: the event names the pair id' '"pair":"id"' \
+  "$(grep -F '"state":"closed"' "$proj/.agent/state/ticks/ss41/events.jsonl" 2>/dev/null)"
+
 echo "== ticks.sh close: the core inside one line of the reference, any length (ww3d/playbook#750) =="
 core_found() { # text, core -> exit of ticks_core_found
   TMPDIR="$cs_tmp" bash -c ". '$hooks/lib/state.sh'; ticks_core_found \"\$1\" \"\$2\"" _ "$1" "$2" > /dev/null 2>&1

@@ -65,7 +65,7 @@ cutlist_carry_jq='
       | select(any($ob[] | select(.key == $b.key) | ev; . == $v) | not) | .key]) as $fresh
   | (reduce .boxes[] as $b ({}; .[$b.key | ckey] = true)) as $have
   | .boxes += [$carry[] | select($have[.ck] | not)
-      | {key, title, carriers, lines, closeWith, rule, core, kind, event, judged, answer, seat, dlv, at: (.at // .lcreated),
+      | {key, title, carriers, lines, closeWith, rule, core, kind, event, judged, answer, seat, dlv, old, at: (.at // .lcreated),
          hops: ((.hops // 0) + 1), changes: [.changes[]? | del(.id)],
          section: (.section as $sc | if ($sc != null and ($secs | index($sc))) then $sc
            elif ($secs | index("History without a carrier")) and .kind != "changed" then "History without a carrier"
@@ -102,24 +102,42 @@ cutlist_build() { # view, builder spec file, session, source, held file, unexami
   if [ "$rc" -eq 0 ]; then all=true; else echo '[]' > "$d/must-all.json"; echo '[]' > "$d/olds-all.json"; fi
   # A save expires own sentences between the steps and the opening count, through a file of its own.
   # cutlist_keys, a file of the report's keys (state_cut_keys), sets them at the end.
-  local fin=true keys="${cutlist_keys:-}" withkeys=true; [ "$src" != save ] || fin=false
+  local fin=true keys="${cutlist_keys:-}" withkeys=true st="${cutlist_settle:-}"; [ "$src" != save ] || fin=false
   [ -n "$keys" ] || { keys="$d/no-keys.json"; withkeys=false; echo '[]' > "$keys"; }
-  jq --slurpfile must "$d/must.json" --slurpfile olds "$d/olds.json" --slurpfile mall "$d/must-all.json" \
+  [ -s "$st" ] || { st="$d/no-calls.json"; echo '{"answered":{},"sent":{}}' > "$st"; }
+  # The event log (ww3d/playbook#750, decision 16): the journal after ticks_open, the keys taken over from a list of
+  # another session, and on a folder's first log every carried box as backfilled. The last jq writes the list as its
+  # first line and the events after it, so a list of megabytes is read no extra time.
+  local from foreign=() o ev ef; from="$(ticks_journal_max "$side")"; ev="${side%/*}/events.jsonl"
+  ef=false; [ -e "$ev" ] || ef=true
+  for o in ${olds[@]+"${olds[@]}"}; do [ "${o%/*}" = "${side%/*}" ] || foreign+=("$o"); done
+  if [ ${#foreign[@]} -gt 0 ]; then jq -n "$ticks_state_jq"' reduce (inputs | .boxes[].key | ckey) as $k ({}; .[$k] = true)' \
+    "${foreign[@]}" > "$d/foreign.json"; else echo '{}' > "$d/foreign.json"; fi || { rm -rf "$d"; return 2; }
+  local fins="$cutlist_steps_jq $ticks_events_def $cutlist_events_jq"
+  local evargs=(--argjson from "${from:-0}" --slurpfile fk "$d/foreign.json" --argjson first "$ef" --arg sess "$s"
+    --arg cut "${TICKS_CUT_ID:-}" --arg list "$(basename "$view" .md)")
+  jq -c --slurpfile must "$d/must.json" --slurpfile olds "$d/olds.json" --slurpfile mall "$d/must-all.json" \
     --slurpfile oall "$d/olds-all.json" --argjson all "$all" --slurpfile h "$held" --arg now "$(ticks_now)" \
-    --argjson fin "$fin" --argjson u "${un:-0}" --slurpfile k "$keys" --argjson wk "$withkeys" "$cutlist_steps_jq"'
+    --argjson fin "$fin" --argjson u "${un:-0}" --slurpfile k "$keys" --argjson wk "$withkeys" --slurpfile st "$st" \
+    "${evargs[@]}" "$fins"'
       repair($must[0]; $olds[0]) | if $all then repair($mall[0]; $oall[0]) else . end | close_held($h[0]; $now)
-      | if $fin then opened($u) | if $wk then .keys = $k[0] else . end else . end' "$side" > "$d/w.json" || { rm -rf "$d"; return 2; }
+      | if $fin then opened($u) | if $wk then .keys = $k[0] else . end | finish($from; $fk[0]; $first)
+        else settle($st[0]; $now) | age($now) end' "$side" > "$d/w.jsonl" || { rm -rf "$d"; return 2; }
   if [ "$fin" = false ]; then
-    { cutlist_expire "$d/w.json" "$d/expired.add" "$d" > "$d/w4.json" \
-      && jq --argjson u "${un:-0}" --slurpfile k "$keys" --argjson wk "$withkeys" "$cutlist_steps_jq"' opened($u)
-        | if $wk then .keys = $k[0] else . end' "$d/w4.json" > "$d/w.json"; } || { rm -rf "$d"; return 2; }
+    { cutlist_expire "$d/w.jsonl" "$d/expired.add" "$d" > "$d/w4.json" \
+      && jq -c --argjson u "${un:-0}" --slurpfile k "$keys" --argjson wk "$withkeys" --arg now "$(ticks_now)" \
+        "${evargs[@]}" "$fins"' opened($u) | if $wk then .keys = $k[0] else . end | finish($from; $fk[0]; $first)' \
+        "$d/w4.json" > "$d/w.jsonl"; } || { rm -rf "$d"; return 2; }
   fi
+  { head -n 1 "$d/w.jsonl" > "$d/w.json" && tail -n +2 "$d/w.jsonl" | tr -d '\r' > "$d/events.add"; } || { rm -rf "$d"; return 2; }
   ticks_write "$side" < "$d/w.json" || { rm -rf "$d"; return 2; }
   # The expired sentences reach expired.md only with the list that closes them: a failed write appends nothing.
   # One that cannot be appended is said and fails the save: the journal holds them as expired already
-  # (ww3d/playbook#764).
+  # (ww3d/playbook#764). The same for the events of the list.
   [ ! -s "$d/expired.add" ] || cat "$d/expired.add" >> "${side%/*}/expired.md" 2>/dev/null \
     || { echo "cannot write ${side%/*}/expired.md" >&2; rm -rf "$d"; return 2; }
+  [ ! -s "$d/events.add" ] || cat "$d/events.add" >> "$ev" 2>/dev/null \
+    || { echo "cannot write $ev" >&2; rm -rf "$d"; return 2; }
   rm -rf "$d"
   ticks_register "$view" || return 2
   # The earlier lists of this folder: its newest is read once for all of them.
@@ -146,17 +164,59 @@ cutlist_steps_jq="$ticks_state_jq"'
         | {id: "K\($i)", key, title, carriers: (.carriers // []), lines: (.lines // []), closeWith: (.closeWith // null),
            changes: [.changes[]? | del(.id)] | to_entries | map(.value + {id: "K\($i).\(.key + 1)"}),
            hops: ((.hops // 0) + 1), repaired: true}
-          + ({rule, core, at, kind, event, section, judged, answer, seat, dlv} | with_entries(select(.value != null)))]
+          + ({rule, core, at, kind, event, section, judged, answer, seat, dlv, old} | with_entries(select(.value != null)))]
     | .repaired = (($miss | length) + (.repaired // 0));
-  # A carried box a carrier of this cut holds is closed by the tool, the carrier as its evidence.
+  # A carried box a carrier of this cut holds is closed by the tool, the carrier as its evidence and the pair how it
+  # was found there: by an id (its delivery number or short id) or by its whole text (state_match_held).
   def close_held($h; $now):
-    .journal += [.boxes[] | select($h[.key] != null and (.hops // 0) > 0)
-        | {box: .id, how: "done", ref: $h[.key], by: "tool", at: $now, text: "am Traeger \($h[.key]) gefunden",
-           evidence: {ok: true, kind: "carrier", ref: $h[.key], at: $now}}]
+    .journal += [.boxes[] | select($h[.key] != null and (.hops // 0) > 0) | $h[.key] as $v
+        | (if ($v | type) == "object" then $v.ref else $v end) as $r
+        | {box: .id, how: "done", ref: $r, by: "tool", at: $now, text: "am Traeger \($r) gefunden",
+           evidence: ({ok: true, kind: "carrier", ref: $r, at: $now} + if ($v | type) == "object" then {pair: $v.pair} else {} end)}]
     | .journal |= (to_entries | map(.value + {seq: (.key + 1)}));
+  # The inputs a save works off once they stood open through three cuts (ww3d/playbook#750, decision 9): after the
+  # carriers (close_held), a message its own later call settled (settle), the rest as old open (age).
+  def input: (.kind // "") | test("^(human|open-question|message|helper|question|claim)$");
+  def due: input and (.hops // 0) >= 3 and .old == null;
+  def open_ids: with_state | reduce (.boxes[] | select(.state == "open")) as $b ({}; .[$b.id] = true);
+  def said: .core // .title // "";
+  def msg_id: said | ((capture("\\[rc . from [^\\]]*?(?<m>msg_[0-9A-Za-z]+)") // capture("rc answer (?<m>msg_[0-9A-Za-z]+)")) | .m) // null;
+  # The sender from the header of rc, else from the "<sender>: " a message starts with; a delivery number there is none.
+  def sender: said as $t | (($t | capture("\\[rc . from (?<f>[^\\]·\\s]+)"))
+      // ($t | capture("^(?<f>[^ :]+): ") | select(.f | startswith("dlv_") | not)) | .f) // null;
+  def system_msg: said | test("^rc(-control)?: |\\[rc . from rc(-control)?[ \\]]")
+      and test("context passed the compaction mark|Lauf-Wache|unread post for you");
+  # $st: {answered: {msg_id: true}, sent: {"<receiver> <id>": true}} of the own calls (state_settle_calls).
+  def settle_why($st): if .kind != "message" then null
+    elif system_msg then "feste Meldung von rc"
+    else msg_id as $m | sender as $f
+      | if $m != null and $st.answered[$m] == true then "rc answer \($m)"
+        else ([.dlv, $m | select(. != null and $f != null) | select($st.sent["\($f) \(.)"] == true)] | first) as $id
+          | if $id != null then "rc send oder report an \($f) nennt \($id)" else null end end end;
+  def settle($st; $now): open_ids as $open | (.journal | map(.seq) | max // 0) as $q
+    | .journal += ([.boxes[] | select($open[.id] and due) | {id, why: settle_why($st)} | select(.why != null)]
+        | to_entries | map({seq: ($q + .key + 1), box: .value.id, how: "done", by: "tool", at: $now, ref: "settled",
+            text: "quittiert: \(.value.why)", evidence: {ok: true, kind: "settled", ref: .value.why, at: $now}}));
+  # Each sentence of the maintainer among them goes once as a purple card (oldHuman in the cut line).
+  def age($now): open_ids as $open
+    | .boxes |= map(if $open[.id] and due then .old = $now | .aging = true else . end)
+    | .oldHuman = [.boxes[] | select(.aging and (.kind == "human" or .kind == "open-question"))
+        | {key, sentence: (said | .[0:400]), at: (.at // null)}];
   # What the list holds at its start, for the balance of the cut.
   def opened($u): . + {openBefore: (.boxes | length), ownUnexamined: $u, holds: 0,
       holdSeq: (.journal | map(.seq) | max // 0), byTool: 0};'
+# The list without its marks of this build, then one event per transition of the build (ticks_events_def): created,
+# taken over from another session, backfilled (with the seat and number it got), the journal after $from, old.
+# shellcheck disable=SC2016 # jq text, not shell
+cutlist_events_jq='
+  def finish($from; $fk; $first):
+    [(.boxes[] | select((.hops // 0) == 0 and (.repaired | not)) | ev(.; "created"; null; $now)),
+     (.boxes[] | select((.hops // 0) > 0 and $fk[.key | ckey] == true) | ev(.; "taken"; null; $now)),
+     (.boxes[] | select((.hops // 0) > 0 and $fk[.key | ckey] != true and (.backfill == true or $first))
+       | ev(.; "backfilled"; {seat: (.seat // null), dlv: (.dlv // null)}; $now)),
+     ev_journal($from),
+     (.boxes[] | select(.aging == true) | ev(.; "old"; null; $now))] as $ev
+    | (.boxes |= map(del(.aging, .backfill))), $ev[];'
 cutlist_repair() { # side list, keys file (JSON array), olds file (JSON array of side lists) -> the list on stdout
   jq --slurpfile must "$2" --slurpfile olds "$3" "$cutlist_steps_jq"' repair($must[0]; $olds[0])' "$1"
 }
@@ -207,7 +267,9 @@ cutlist_expire() { # side list, file of the new expired lines, work folder -> th
 }
 
 # The balance of a cut for its report: what its list held at its start, how each box stands now, the own sentences that
-# expired at it (expired), and what its restore wrote into the list (check, restoreBytes, oldestOpenAt, ownOpen).
+# expired at it (expired), the maintainer's sentences that turned old at it (oldHuman, one purple card each), and what
+# its restore wrote into the list (check, restoreBytes, oldestOpenAt, ownOpen, openOld, oldestOldAt and the receipt:
+# handedBytes, handedSha256, read, captured).
 cutlist_balance() { # view -> JSON on stdout
   local side; side="$(ticks_side "$1")"
   jq -c "$ticks_state_jq"' . as $l | with_state | . as $s
@@ -221,8 +283,10 @@ cutlist_balance() { # view -> JSON on stdout
          | ([$l.journal[] | select(.box == $b.id)] | last) as $e
          | {key, sentence: ((.core // .title) | .[0:400]), answer: ((.answer // "") | .[0:400]), reason: (($e.reason // "") | .[0:400])}]}
     + (if $l | has("keys") then {keys: $l.keys} else {} end)
+    + (if ($l.oldHuman // []) != [] then {oldHuman: $l.oldHuman} else {} end)
     # The self-check of a restore (lib/restore.sh) stands in its list; a save adds its own to the line.
-    + ($l | with_entries(select(.key == "check" or .key == "restoreBytes" or .key == "oldestOpenAt" or .key == "ownOpen")))' "$side"
+    + ($l | with_entries(select(.key | IN("check", "restoreBytes", "oldestOpenAt", "ownOpen", "openOld", "oldestOldAt",
+        "handedBytes", "handedSha256", "read", "captured"))))' "$side"
 }
 
 # The guard at the turn end, for a list of the session that holds: a hold without a new journal entry since the
@@ -231,6 +295,7 @@ cutlist_balance() { # view -> JSON on stdout
 cutlist_hold() { # view
   local side; side="$(ticks_side "$1")"
   TICKS_LOCK_WAIT=2 ticks_lock "$side" 2>/dev/null || return 2
+  local q; q="$(ticks_journal_max "$side")"
   jq --arg now "$(ticks_now)" "$ticks_state_jq"' (.journal | map(.seq) | max // 0) as $seq
     | .holds = (if $seq == (.holdSeq // -1) then (.holds // 0) + 1 else 1 end) | .holdSeq = $seq
     | if .holds >= 3 then
@@ -242,6 +307,8 @@ cutlist_hold() { # view
   local r; r="$(jq -r '.released // false' "$side.hold" | tr -d '\r')"
   if ! jq 'del(.released)' "$side.hold" | ticks_write "$side"; then rm -f "$side.hold"; ticks_unlock; return 2; fi
   rm -f "$side.hold"; ticks_unlock; ticks_register "$1"
+  # A release sets boxes to "[u]": each goes to the event log; one not appended is said, the release stands.
+  [ "$r" != true ] || ticks_events_after "$side" "${q:-0}" || true
   [ "$r" = true ] && return 0 || return 1
 }
 
@@ -257,7 +324,7 @@ cutlist_of() { # read file
 }
 
 # The boxes the lists before a cut carry on (open or "[u]"), one candidate per key for the match against the carriers
-# of the cut (state_match_held): {key, art, text}, one per line.
+# of the cut (state_match_held): {key, art, text, ids}, one per line; ids are its short id and its delivery number.
 cutlist_carried() { # side lists before the cut ('' ones are skipped)
   local o olds=()
   for o in "$@"; do [ -n "$o" ] && [ -s "$o" ] && olds+=("$o"); done
@@ -267,5 +334,5 @@ cutlist_carried() { # side lists before the cut ('' ones are skipped)
   jq -nc "$ticks_state_jq"' [inputs | with_state | .boxes[]
       | select(.state != "x" and .kind != "changed" and .kind != "instruction" and .kind != "restore-incomplete")]
     | unique_by(.key)[]
-    | {key, art: (.kind // "carried"), text: (.core // .title)}' "${olds[@]}" | tr -d '\r'
+    | {key, art: (.kind // "carried"), text: (.core // .title), ids: [(.key | sid), (.dlv // empty)]}' "${olds[@]}" | tr -d '\r'
 }

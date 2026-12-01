@@ -491,14 +491,16 @@ cut_report() { # mode (done|undone|scan), transcript, session, state file, cuts 
       nc='[]'; if [ -n "$rf" ] && [ -r "$rf" ]; then { boxes="$(cut_boxes "$rf")" && bal="$(cut_balance "$rf")"; } || return 2; else nc='["restore"]'; fi
       mk="{\"free\":\"$free\",\"done\":$d,\"boxes\":$boxes,\"bal\":$bal,\"holds\":$h,\"needs\":$needs,\"nc\":$nc,\"incomplete\":$inc,\"ids\":$ids}"
     else
-      # Without its boundary the line still carries the balance of the cut's list (check, restoreBytes, oldestOpenAt).
+      # Without its boundary the line still carries the balance of the cut's list (check, restoreBytes, oldestOpenAt,
+      # the old open ones and the receipt).
       # The balance through a file, as above: the keys of a long history outgrow the command line (ww3d/playbook#764).
       local rfb balb=null bfb arc; rfb="$(cut_marker_get "$marker" restore)"
       [ -z "$rfb" ] || [ ! -r "$rfb" ] || balb="$(cut_balance "$rfb")" || return 2
       bfb="$(cut_jsonfile "${balb:-null}")" || return 2
       cut_append_one "$cuts" "$(cut_unreadable "$session" "$d" "$inc" \
         | jq -c --argjson ids "$ids" --slurpfile bal "$bfb" '.alarm -= ["transcript-unreadable"] | .notChecked = ["boundary"]
-          | . + $ids + ($bal[0] // {} | with_entries(select(.key | IN("check", "restoreBytes", "oldestOpenAt", "ownOpen", "expired"))))' \
+          | . + $ids + ($bal[0] // {} | with_entries(select(.key | IN("check", "restoreBytes", "oldestOpenAt", "ownOpen", "expired", "openOld",
+            "oldestOldAt", "oldHuman", "handedBytes", "handedSha256", "read", "captured"))))' \
         | tr -d '\r')"; arc=$?
       rm -f "$bfb"; [ "$arc" -eq 0 ] || return 2
     fi

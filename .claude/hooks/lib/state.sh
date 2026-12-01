@@ -549,7 +549,8 @@ state_match_jq='def said: if .art == "message" then .text
       | gsub("Answer with: rc answer .*?\\(or --text-file <path>\\)"; "") | sub("^[^ ]+: "; "")
     elif .art == "human" or .art == "open-question" then .text | sub(" \\(auf: .*\\)$"; "") else .text end;
   select(has("art"))
-  | [(if .art == "message" then [.text | scan("\\[rc-delivery: (dlv_[0-9A-Za-z]+)\\]") | .[0]] | join(" ") else "" end),
+  | [((if .art == "message" then [.text | scan("\\[rc-delivery: (dlv_[0-9A-Za-z]+)\\]") | .[0]] else [] end) + (.ids // [])
+      | unique | join(" ")),
      (said | split("\t") | join(" ") | split("\r") | join(" ") | split("\n") | join(" "))]
   | join("\t")'
 # shellcheck disable=SC2016 # awk text, not shell
@@ -567,6 +568,9 @@ state_match_find='
     nl++; start[nl] = pos + 1; pos += length($0) + 3; loc[nl] = src SUBSEP ln; next }
   FILENAME == ARGV[3] { raw++
     for (s = $0; match(s, /dlv_[0-9A-Za-z]+/); s = substr(s, RSTART + RLENGTH)) { d = substr(s, RSTART, RLENGTH); if (!(d in id)) id[d] = loc[raw] }
+    # The short id of an entry (ticks_state_jq, sid), not inside a longer word; written out, as mawk knows no {8}.
+    for (s = " " $0; match(s, /[^A-Za-z0-9_-]in-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]/); s = substr(s, RSTART + RLENGTH)) {
+      d = substr(s, RSTART + 1, 11); if (!(d in id)) id[d] = loc[raw] }
     next }
   { sub(/\r$/, ""); n = split($1, dv, " ")
     for (i = 1; i <= n; i++) if (dv[i] in id) { print "P\t" FNR "\t" id[dv[i]] "\tid"; next }
@@ -610,7 +614,8 @@ state_match() { # folder, candidates file [, fewest words of a whole-text hit, d
 }
 
 # The carried boxes a carrier of this cut holds (ww3d/playbook#727, question 1921 a): the same match as state_match,
-# against the haystack it left in the folder. Candidates {key, art, text} -> {key: carrier} on stdout.
+# against the haystack it left in the folder, by an id the candidate carries too (ids). Candidates {key, art, text,
+# ids} -> {key: {ref: carrier, pair: id or exact}} on stdout.
 state_match_held() { # folder, candidates file
   local dir="$1" f keys=""
   if ! { [ -s "$2" ] && [ -s "$dir/hay.txt" ]; }; then echo '{}'; return 0; fi
@@ -621,10 +626,10 @@ state_match_held() { # folder, candidates file
     > "$2.hits" || return 2
   awk -F '\t' -v keys="$keys" 'BEGIN { nk = split(keys, key, " ") }
     FILENAME == ARGV[1] { sub(/\r$/, ""); ref[$1] = $2; next }
-    $1 == "P" { sub(/\r$/, ""); split($3, a, SUBSEP); print $2 "\t" (a[1] in ref ? ref[a[1]] : a[1]) }' \
+    $1 == "P" { sub(/\r$/, ""); split($3, a, SUBSEP); print $2 "\t" (a[1] in ref ? ref[a[1]] : a[1]) "\t" $4 }' \
     "$dir/refs.tsv" "$2.hits" > "$2.held" || return 2
-  jq -s -R --slurpfile c "$2" '[split("\n")[] | select(length > 0) | split("\t") | {key: $c[(.[0] | tonumber) - 1].key, value: .[1]}]
-    | from_entries' < "$2.held"
+  jq -s -R --slurpfile c "$2" '[split("\n")[] | select(length > 0) | split("\t")
+    | {key: $c[(.[0] | tonumber) - 1].key, value: {ref: .[1], pair: .[2]}}] | from_entries' < "$2.held"
 }
 
 # A forge write call: gh with a writing method or subcommand, or a GitHub MCP tool that is no read.
@@ -696,6 +701,41 @@ state_exec_jq="$state_gh_write_jq"'def flat: if type == "string" then . elif typ
   | {id: ("exec:" + ($l | tostring)), l: $l, exec: true, rc: true, push: false, write: false, s: ($a | join(" ")),
      to: (if $i != null then $a[$i + 1] // "" elif $a[0] == "send" then ([$a[1:][] | select(startswith("-") | not)][0] // "")
           else "owner" end)}'
+# The own rc calls that settle a message (ww3d/playbook#750, decision 9, stage b), from the whole transcript:
+# `rc answer <msg_id>` answers that message; an `rc send <receiver>` or `rc report ... --to <receiver>` names each
+# dlv_/msg_ id its line holds to that receiver. A text from a file (--text-file) names none: it settles nothing.
+# The calls of a web session (exec lines, state_exec_jq) count the same.
+# shellcheck disable=SC2016 # jq text, not shell
+state_settle_jq="$state_gh_write_jq"'
+  def call: "[a-z][a-z0-9]*(?:-[a-z0-9]+)*-exec:v[0-9]+:[0-9a-f]{32}:[0-9]+:[0-9a-f]{64}:([A-Za-z0-9+/=]+)";
+  def unq: sub("^[\u0027\"]"; "") | sub("[\u0027\"]$"; "");
+  def ids: [scan("(?:dlv|msg)_[0-9A-Za-z]+")];
+  # One call of rc: its words after "rc" as a line.
+  def one($w): ($w | capture("^(?<c>answer|send|report)\\s+(?<r>.*)$")) // null | select(. != null)
+    | if .c == "answer" then {answered: [.r | capture("^(?<m>msg_[0-9A-Za-z]+)") | .m]}
+      else .r as $r
+        | (if .c == "send" then ($r | capture("^(?<t>[^\\s-][^\\s]*)") | .t | unq)
+           else ($r | capture("--to[ =](?<t>[^\\s]+)") | .t | unq) end) as $to
+        | {sent: [$r | ids[] | "\($to) \(.)"]} end;
+  numbered | .j
+  | if .type == "assistant" then .message.content[]? | objects
+      | select(.type == "tool_use" and (.name == "Bash" or .name == "PowerShell")) | (.input.command // "" | strings)
+      | scan("(?:^|[\\n;&|(])\\s*rc(?:\\.exe)?\\s+((?:answer|send|report)\\s[^\\n;&|]*)") | one(.[0])
+    elif .type == "user" then .message.content | arrays | .[] | objects | select(.type == "tool_result")
+      | (.content | if type == "string" then . elif type == "array" then [.[] | select(.type? == "text") | .text] | join("\n") else "" end)
+      | scan("(?:^|\\n)(?:: \u0027)?" + call + "\u0027?[ \\t\\r]*(?=\\n|$)") | .[0]
+      | ((@base64d? // "") | split("\u0000") | map(select(length > 0))) as $a
+      | select(($a[0] // "") | test("^(answer|send|report)$")) | one($a | join(" "))
+    else empty end'
+state_settle_calls() { # transcript, work folder -> {answered: {msg_id: true}, sent: {"<to> <id>": true}} on stdout
+  { grep -n -F -e '"type":"tool_use"' -e 'exec:v' "$1" | grep -F -e 'rc ' -e 'rc.exe' -e 'exec:v'; } > "$2/settle.txt"
+  [ "${PIPESTATUS[0]}" -le 1 ] || return 2
+  jq -R -c "$state_settle_jq" < "$2/settle.txt" > "$2/settle.jsonl" || return 2
+  jq -n -c 'reduce inputs as $c ({answered: {}, sent: {}};
+    reduce ($c.answered // [])[] as $m (.; .answered[$m] = true) | reduce ($c.sent // [])[] as $s (.; .sent[$s] = true))' \
+    "$2/settle.jsonl" | tr -d '\r'
+}
+
 # The claims of the candidates file without proof among the own tool calls of their turn - from the last input of the
 # maintainer or another session before it, where a reply of a session addressed with rc in the turn opens none: a
 # session named in the claim that the session addressed with rc needs a delivery to it (rc prints the delivery id
@@ -796,8 +836,10 @@ state_self_check() { # session, session of the history, candidates file, unmatch
     | {check: ((if $lost == [] then [] else ["coverage: \($lost | length) of \($cand | length) candidates neither paired nor in a list (\($lost[0:5] | join(", ")))"] end)
         + [$gone[0:20][] | "balance: \(.key) (\(.kind // "-")) did not end in cut-\(.n) and is missing from cut-\($n)"]
         | if . == [] then "ok" else . end),
-       oldestOpenAt: ([$now[] | select(.own | not) | .at | select(. != null)] | min),
-       ownOpen: ([$now[] | select(.own)] | length), open: ([$now[] | select(.own | not)] | length), restoreBytes: null}' | tr -d '\r'
+       oldestOpenAt: ([$now[] | select((.own | not) and .old == null) | .at | select(. != null)] | min),
+       ownOpen: ([$now[] | select(.own)] | length), open: ([$now[] | select((.own | not) and .old == null)] | length),
+       openOld: ([$now[] | select(.old != null)] | length), oldestOldAt: ([$now[] | select(.old != null) | .at | select(. != null)] | min),
+       read: ($cand | length), captured: (($cand | length) - ($lost | length)), restoreBytes: null}' | tr -d '\r'
   local rc=$?; rm -f "$led"; return "$rc"
 }
 
@@ -970,16 +1012,17 @@ state_restore_gather() { # folder, transcript ('' where none was read), start li
       elif [ "${STATE_CARRIERS_FETCH:-}" = 1 ] && command -v gh >/dev/null 2>&1; then
         state_haystack "$dir" "$@" > /dev/null 2> "$dir/hay.log"; printf '%s' "$state_hay_note" > "$dir/hay.note"
       else printf 'no carrier text of the last save (%s)' "${STATE_CARRIERS_FILE:-none named}" > "$dir/hay.log"; fi
-      # Written whole or not at all: a gathering ended by its time limit leaves no half list.
+      # Written whole or not at all: a gathering ended by its time limit leaves no half list. The match runs beside the
+      # truth receipt, which shares no file with it (ww3d/playbook#750).
       [ -z "$t" ] || [ -s "$dir/hay.log" ] || { state_match "$dir" "$dir/cand.jsonl" > "$dir/open.part" 2>/dev/null \
-        && mv -f "$dir/open.part" "$dir/open.jsonl"; }
+        && mv -f "$dir/open.part" "$dir/open.jsonl"; } &
       # The truth receipt: the open boxes of the carriers against the state of their references.
       if [ "${STATE_GATHER_FORGE:-1}" = 1 ] && command -v gh >/dev/null 2>&1; then
         # Lines that were not all read are said in the note state_stale begins anew (ww3d/playbook#764).
         sg_lines=ok; state_stale_lines "$dir" "" "$@" > "$dir/stale-lines.jsonl" 2>/dev/null || sg_lines=""
         TICKS_TIMEOUT=10 state_stale "$dir/stale-lines.jsonl" "$dir" > "$dir/stale.jsonl" 2>/dev/null
         [ -n "$sg_lines" ] || echo 'stale check: not every carrier body or pair was read' >> "$dir/stale.note"
-      fi; } &
+      fi; wait; } &
   fi
   if [ $# -gt 0 ] && [ "${STATE_GATHER_FORGE:-1}" = 1 ] && command -v gh >/dev/null 2>&1; then
     if [[ $at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then

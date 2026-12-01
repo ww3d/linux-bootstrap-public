@@ -78,6 +78,11 @@ stop cut3 "$tx" > /dev/null
 l="$(cutline cut3)"
 expect 'message.id: each answer once, the last entry of it' '3 30 300 9' "$(field "$l" '.tokens | "\(.input) \(.cacheWrite) \(.cacheRead) \(.output)"')"
 expect 'no save before the boundary: not-saved' 'false ["not-saved"]' "$(field "$l" '"\(.saved) \(.alarm | tostring)"')"
+# The handover receipt of the restore stands in the line unchanged, whoever completes it (ww3d/playbook#750).
+rf="$proj/.agent/state/cut3-restore.md"
+expect 'receipt: bytes and SHA-256 of the restore file in the line' "$(wc -c < "$rf" | tr -d ' ') $(sha256sum < "$rf" | awk '{print $1}')" \
+  "$(field "$l" '"\(.handedBytes) \(.handedSha256)"')"
+expect 'receipt: captured of read in the line' 'true' "$(field "$l" '(.read | type) == "number" and .captured <= .read')"
 
 # --- a boundary the hook never saw: the next save writes it, hook none ---
 tx="$fix/cut4.jsonl"; fresh

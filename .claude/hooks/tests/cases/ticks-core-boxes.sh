@@ -37,6 +37,24 @@ out="$(close K1 erledigt https://github.com/o/r/issues/2#issuecomment-301 --list
 expect "core: a comment older than the box is refused, though it holds the core" "1" "$rc"
 out="$(close K1 erledigt https://github.com/o/r/issues/2#issuecomment-300 --list "$v")"; rc=$?
 expect "core: a comment after the box that holds the core closes it" "0 x" "$rc $(mark_of "$v" K1)"
+
+echo "== a box closes by its id at the reference: its short id or its delivery number (ww3d/playbook#750, q2129-12 a) =="
+v="$(core_list core-id warn)"; tool_call toolu_I
+jq '(.boxes[] | select(.id == "K2")) .dlv = "dlv_01ABCDEF"' "${v%.md}.json" > "$t/id.json" && mv "$t/id.json" "${v%.md}.json"
+sid1="$(bash -c '. "$1/lib/state.sh" && jq -rn --arg k a "$ticks_state_jq"'\'' $k | sid'\''' _ "$hooks" | tr -d '\r')"
+world_set '.issues["o/r#4"] = {number: 4, title: "t", body: "", state: "OPEN", updatedAt: "2026-11-20T11:00:00Z", comments: {nodes: [
+  {databaseId: 400, id: "C400", url: "https://github.com/o/r/issues/4#issuecomment-400", createdAt: "2026-11-20T11:00:00Z",
+   author: {login: "bot"}, body: "Eingetragen: '"$sid1"' und dlv_01ABCDEF, Rest folgt. Dazu xin-AAAAAAAA und dlv_01ABCDEFG."}]}}'
+out="$(close K1 erledigt https://github.com/o/r/issues/4#issuecomment-400 --list "$v")"; rc=$?
+expect "id: the short id in the comment closes the box, its core is not there" "0 x" "$rc $(mark_of "$v" K1)"
+expect "  the evidence names the pair id" id "$(jq -r '.journal[] | select(.box == "K1") | .evidence.pair' "${v%.md}.json" | tr -d '\r')"
+tool_call toolu_I2; out="$(close K2 erledigt https://github.com/o/r/issues/4#issuecomment-400 --list "$v")"; rc=$?
+expect "id: the delivery number closes the second box at the same comment" "0 x" "$rc $(mark_of "$v" K2)"
+v="$(core_list core-id2 warn)"; tool_call toolu_I3
+world_set '.issues["o/r#4"].comments.nodes[0].body = "Nur xin-AAAAAAAA und dlv_01ABCDEFG, kein Kern."'
+out="$(close K1 erledigt https://github.com/o/r/issues/4#issuecomment-400 --list "$v")"; rc=$?
+expect "id: an id inside a longer word closes nothing" "1 ' '" "$rc '$(mark_of "$v" K1)'"
+
 # The comments of an issue go to jq on stdin: as an argument, over 32 KB of them broke the close under Windows
 # (over 128 KB under Linux).
 v="$(core_list core-big warn)"; tool_call toolu_E

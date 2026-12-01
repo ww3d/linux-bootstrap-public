@@ -28,7 +28,10 @@ def sect($t): [$view | split("\n## ")[] | select(startswith($t + "\n"))] | first
 def quote: split("\n") | map("> " + .) | join("\n");
 def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind == "instruction" or .kind == "predecessor";
 ($led[0] // {}) as $led
-| [$led[] | select(.state == "open" and (.own | not))] as $open
+| [$led[] | select(.state == "open" and (.own | not) and .old == null)] as $open
+# The old open inputs stand as one line with their number and age, not one by one (ww3d/playbook#750).
+| [$led[] | select(.state == "open" and .old != null)] as $aged
+| ([$aged[] | .at | select(. != null)] | min) as $oldest_old
 | ([$open[] | select(first_kind)] + ([$open[] | select(first_kind | not)]
     | sort_by((.at // ""), (.id | ltrimstr("K") | tonumber? // 0)) | reverse)) as $order
 | ([$open[] | .at | select(. != null)] | min) as $oldest_at
@@ -47,10 +50,11 @@ def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind 
 | (if ($sent | length) == 0 then "_none_" else ($s.out | join("\n\n"))
     + (if $s.rest > 0 or $s.cut then "\n\n\($s.rest) older sentences\(if $s.cut then " and the whole of the one cut above" else "" end)"
         + " in \($all), section \"The maintainer'"'"'s sentences since the cursor\"." else "" end) end) as $sents
-| ([$order[] | "- \(.id) \(.kind // "-") \(.at // "-") \(.text | cut(140))"]) as $lines
-| fit($lines; 3000 - ($h4 | b) - 700) as $o
+| ([$order[] | "- \(.id) \(.key | sid) \(.kind // "-") \(.at // "-") \(.text | cut(140))"]) as $lines
+| fit($lines; 3000 - ($h4 | b) - 800) as $o
 | ([if ($lines | length) == 0 then "_none_" else ($o.out | join("\n")) end]
    + (if $o.rest > 0 then ["\($o.rest) more open, oldest since \($oldest.at // "-") (\($oldest.id // "-")): bash .claude/hooks/ticks.sh pending"] else [] end)
+   + (if ($aged | length) > 0 then ["\($aged | length) old open, oldest since \($oldest_old // "-"): bash .claude/hooks/ticks.sh pending --old"] else [] end)
    + (if $own > 0 then ["\($own) own sentences open, without a duty: bash .claude/hooks/ticks.sh pending --own"] else [] end)
    + ["Expired own sentences so far: \($expired) in \($exp)"]
    + (if $skipped > 0 then ["Carriers changed since checked: not checked (budget) for \($skipped) carriers: next save"] else [] end)
@@ -62,7 +66,7 @@ def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind 
    $h4 + ($opens | cut(3000 - ($h4 | b) - 2)),
    ($h5 + "- Whole stand: \($all)\n- List: \($v)\n- Open entries: bash .claude/hooks/ticks.sh pending [--own] [--limit <n>] [--offset <n>]\n- Expired own sentences: \($exp)" | cut(598))]
 | join("\n\n") + "\n"
-| {text: ., oldestOpenAt: $oldest_at, ownOpen: $own}'
+| {text: ., oldestOpenAt: $oldest_at, ownOpen: $own, openOld: ($aged | length), oldestOldAt: $oldest_old}'
 
 # The two read files of a cut and its self-check; the side list is not locked by the caller. Globals in: rs_title,
 # rs_skipped (carriers the restore did not check for changes, its budget being short; '' none).
@@ -83,16 +87,52 @@ restore_write() { # view, read file, session of the list, session of the history
     restore_check_box "$side" "$3" "restore.md $rb bytes, over $restore_max_bytes" || return 2
     restore_short "$v" "$rf" "$3" "$5" > "$5/short.json" || return 2
   fi
+  # The file as it is handed over, and its receipt (ww3d/playbook#750): bytes and SHA-256 of restore.md, the candidates
+  # of the piece read and those captured with a key or a pair (state_self_check).
+  local hb hs
+  jq -j '.text' "$5/short.json" | tr -d '\r' | head -c "$restore_max_bytes" > "$rf.tmp" || return 2
+  hb="$(restore_bytes "$rf.tmp")"; hs="$(sha256sum < "$rf.tmp" | cut -d ' ' -f 1)"
+  [[ $hb =~ ^[0-9]+$ && $hs =~ ^[0-9a-f]{64}$ ]] || { rm -f "$rf.tmp"; echo "cannot measure $rf.tmp" >&2; return 2; }
   # The cut's line (session-state.sh report) takes these from the list (cutlist_balance).
-  ticks_lock "$side" || return 2
-  jq --slurpfile s "$5/short.json" --arg checks "$checks" --argjson rb "$rb" '$s[0] as $s
+  ticks_lock "$side" || { rm -f "$rf.tmp"; return 2; }
+  jq --slurpfile s "$5/short.json" --slurpfile c "$5/rcheck.json" --arg checks "$checks" --argjson rb "$rb" \
+    --argjson hb "${hb:-0}" --arg hs "$hs" '$s[0] as $s | $c[0] as $c
     | .check = (if $checks == "" then "ok" else ($checks | split("\n")) end) | .restoreBytes = $rb
-    | .oldestOpenAt = $s.oldestOpenAt | .ownOpen = $s.ownOpen' "$side" | ticks_write "$side"; local rc=$?
-  ticks_unlock; [ "$rc" -eq 0 ] || return 2
-  cutlist_read_file "$v" "$all" || return 2
-  jq -j '.text' "$5/short.json" | tr -d '\r' | head -c "$restore_max_bytes" > "$rf.tmp" && mv -f "$rf.tmp" "$rf"
+    | .oldestOpenAt = $s.oldestOpenAt | .ownOpen = $s.ownOpen | .openOld = $s.openOld | .oldestOldAt = $s.oldestOldAt
+    | .handedBytes = $hb | .handedSha256 = $hs | .read = ($c.read // null) | .captured = ($c.captured // null)' "$side" \
+    | ticks_write "$side"; local rc=$?
+  ticks_unlock; [ "$rc" -eq 0 ] || { rm -f "$rf.tmp"; return 2; }
+  # The receipt line beside it, around the open count the hint adds: restore_receipt needs no process.
+  jq -nr --arg now "$(ticks_now)" --slurpfile s "$5/short.json" --slurpfile c "$5/rcheck.json" --arg checks "$checks" \
+    --argjson hb "${hb:-0}" "$restore_receipt_jq"'
+    $s[0] as $s | $c[0] as $c | {check: (if $checks == "" then "ok" else ($checks | split("\n")) end), handedBytes: $hb,
+      read: ($c.read // null), captured: ($c.captured // null), oldestOpenAt: $s.oldestOpenAt, openOld: $s.openOld,
+      oldestOldAt: $s.oldestOldAt} | receipt' > "$5/receipt.txt" 2>/dev/null || rm -f "$5/receipt.txt"
+  cutlist_read_file "$v" "$all" || { rm -f "$rf.tmp"; return 2; }
+  mv -f "$rf.tmp" "$rf" || { rm -f "$rf.tmp"; echo "cannot replace $rf" >&2; return 2; }
 }
-# The short file's JSON {text, oldestOpenAt, ownOpen} on stdout, known token shapes masked (lib/cut.sh).
+# The receipt of a handover as one line for the hint after a cut (ww3d/playbook#750), from the list of the cut as
+# restore_write left it: "Handover ok: <bytes>/10,000 bytes, <captured>/<read> captured, balance ok, <n> open, oldest
+# <age>". receipt: the line before the open count and the one after it.
+# shellcheck disable=SC2016 # jq text, not shell
+restore_receipt_jq='
+  # The list writes its times as YYYY-MM-DDTHHMMZ, a transcript as ISO with seconds.
+  def age: if . == null then "-" else ((($now | fromdateiso8601)
+    - (sub("[.][0-9]+Z$"; "Z") | sub("T(?<h>[0-9]{2})(?<m>[0-9]{2})Z$"; "T\(.h):\(.m):00Z") | fromdateiso8601)) / 3600
+    | floor | if . < 1 then "under 1 h" else "\(.) h" end) end;
+  def receipt: (.check == "ok") as $ok
+    | "Handover \(if $ok then "ok" else "with a break" end): \(.handedBytes // "-")/10,000 bytes, \(.captured // "-")/\(.read // "-") captured, balance \(if $ok then "ok" else "broken" end), ",
+      " open, oldest \(.oldestOpenAt | age)"
+      + (if (.openOld // 0) > 0 then ", \(.openOld) old open since \(.oldestOldAt // "-")" else "" end);'
+# Where restore_write left receipt.txt in the work folder, that small file is read in place of the list.
+restore_receipt() { # view ('' with a receipt file), open entries [, receipt.txt]
+  local a="" b="" out
+  if [ -n "${3:-}" ] && [ -s "$3" ]; then { IFS= read -r a; IFS= read -r b; } < "$3"
+  else out="$(jq -r --arg now "$(ticks_now)" "$restore_receipt_jq"' receipt' "$(ticks_side "$1")" 2>/dev/null)"
+    case "$out" in *$'\n'*) a="${out%%$'\n'*}"; b="${out#*$'\n'}" ;; esac; fi
+  if [ -n "$a" ]; then printf '%s%s%s\n' "${a%$'\r'}" "$2" "${b%$'\r'}"
+  else echo "Handover not checked: the list of this cut is not readable"; fi
+}
 restore_short() { # view, read file, session of the list, work folder
   local all="${2%.md}-all.md" exp expired=0
   exp="$(cutlist_dir "$3")/expired.md"; [ ! -r "$exp" ] || expired="$(grep -c '^- ' "$exp" | tr -d '\r')"
@@ -100,9 +140,10 @@ restore_short() { # view, read file, session of the list, work folder
   rm -f "$4/ledger.for"; ticks_ledger_file "$4/ledger.json" "$3" || return 2
   # shellcheck disable=SC2154 # ticks_ledger_in is set by ticks_ledger_file (lib/ticks.sh)
   [ ${#ticks_ledger_in[@]} -ne 1 ] || printf '%s' "${ticks_ledger_in[0]}" > "$4/ledger.for"
+  # shellcheck disable=SC2154 # ticks_state_jq is set by lib/ticks.sh
   jq -n --rawfile view "$1" --slurpfile led "$4/ledger.json" --slurpfile c "$4/cand.jsonl" --arg title "${rs_title:-Restore}" \
     --arg v "$1" --arg all "$all" --arg exp "$exp" --argjson expired "${expired:-0}" --argjson skipped "${rs_skipped:-0}" \
-    "$restore_short_jq" | tr -d '\r' | cut_mask
+    "$ticks_state_jq$restore_short_jq" | tr -d '\r' | cut_mask
 }
 # The open entries of the session as ticks_count gives them, from the ledger restore_short left in the work folder
 # while the session's newest list is still the one it is of: ticks_count reads a list of megabytes once more.
@@ -111,7 +152,7 @@ restore_open_count() { # session, work folder
   [ -s "$2/ledger.json" ] && [ -s "$2/ledger.for" ] && IFS= read -r lf < "$2/ledger.for"
   v="$(cutlist_latest "$1")"
   if [ -n "$lf" ] && [ -n "$v" ] && [ "$(ticks_side "$v")" = "$lf" ]; then
-    jq '[.[] | select(.state == "open" and .own == false)] | length' "$2/ledger.json" | tr -d '\r'
+    jq '[.[] | select(.state == "open" and .own == false and .old == null)] | length' "$2/ledger.json" | tr -d '\r'
   else ticks_count "$1"; fi
 }
 # A box of the restore itself as an open box of the list, before every other: a break of the self-check (key
@@ -122,7 +163,15 @@ restore_first_box() { # side list, session, kind, title
     if any(.boxes[]; .key == $k) then (.boxes[] | select(.key == $k)) |= (.title = $t | .core = $t)
     else .boxes = [{id: "K\((.boxes | map(.id | ltrimstr("K") | tonumber? // 0) | max // 0) + 1)", key: $k,
       title: $t, rule: "core", core: $t, kind: $kind}] + .boxes | .openBefore = ((.openBefore // 0) + 1) end' "$1" \
-    | ticks_write "$1"; local rc=$?
+    | ticks_write "$1"; local rc=$? d
+  # A new box enters the event log as created (ww3d/playbook#750); a title changed on a known one is no transition.
+  d="$(ticks_events_dir "$1")"
+  # shellcheck disable=SC2154 # ticks_events_def is set by lib/ticks.sh
+  if [ "$rc" -eq 0 ] && [ -n "$d" ] && ! grep -qsF "\"key\":\"$2:$3\"" "$d/events.jsonl"; then
+    jq -c --arg k "$2:$3" --arg sess "${d##*/}" --arg cut "${TICKS_CUT_ID:-}" --arg list "$(basename "${1%.json}")" \
+      --arg now "$(ticks_now)" "$ticks_events_def"' .boxes[] | select(.key == $k) | ev(.; "created"; null; $now)' "$1" \
+      | tr -d '\r' >> "$d/events.jsonl" || { echo "cannot write $d/events.jsonl" >&2; rc=2; }
+  fi
   ticks_unlock; return "$rc"
 }
 restore_check_box() { # side list, session, text of the breaks

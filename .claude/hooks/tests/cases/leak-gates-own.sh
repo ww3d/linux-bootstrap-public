@@ -76,4 +76,17 @@ oe="$(lg_sect 'Open entries' "$(lg_rfile "$p" lge)")"
 check_contains 'restore: the file names expired in all' 'Expired own sentences so far: 1 in ' "$oe"
 check_contains '  and the path of expired.md' '/.agent/state/ticks/lge/expired.md' "$(grep '^Expired own sentences' <<< "$oe")"
 
+echo "== a save that cannot read its own count of old open entries says so (ww3d/playbook#750) =="
+stub="$fix/lg-own-jq"; mkdir -p "$stub"
+cat > "$stub/jq" <<STUB
+#!/usr/bin/env bash
+for x in "\$@"; do case "\$x" in *'.openOld // 0'*) exit 5 ;; esac; done
+exec "$real_jq" "\$@"
+STUB
+chmod +x "$stub/jq"
+lg_proj oldcount; t="$fix/lg-oldcount.jsonl"; fresh
+human 'Ein Satz Rohrdommel des Menschen ohne Traeger.' > "$t"
+PATH="$stub:$PATH" lg_save "$p" lgq "$t" --carrier ww3d/demo#50
+check_contains 'old open not readable: the save names it' 'old open: not counted, ' "$out"
+
 finish

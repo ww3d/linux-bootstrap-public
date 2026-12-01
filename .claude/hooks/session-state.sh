@@ -11,7 +11,7 @@
 #              [--carrier <owner/repo#N>]... [--session <id>]
 #         bash session-state.sh restore --none "<reason>" [--session <id>]
 #         bash session-state.sh restore --succession <.agent/succession.json> [--carrier <owner/repo#N>]...
-#              [--session <id>]
+#              [--session <id>] [--minimum "<why the full restore did not end>"]
 #   --carrier     a carrier of the session (tracking issue, PR); repeatable. Its body, the bodies it links
 #                 (one level) and the text of PLAYBOOK_CARRIER_TEXT_CMD form the haystack.
 #   --transcript  default: the marker's transcript, else <CLAUDE_CODE_SESSION_ID>.jsonl under ~/.claude/projects/*/
@@ -70,6 +70,9 @@
 # starts at the predecessor's bookmark, the newest cursor in <workDir>/.agent/state/<id>.json, else at the check line
 # where it names one of the file's transcripts, else at line 1. On exit 0 it leaves
 # <state>/<session>-succession.done, and a later start of the session does not read the file again.
+# restore --succession --minimum "<why>": what the start writes when the full restore did not end in its time: the
+# restore file from the predecessor's newest list (the order, the maintainer's sentences and the open boxes it holds)
+# with a line on what is missing, the lock and the marker; .done notes minimum=yes. Exit 0 written, 2 not.
 set -uo pipefail
 
 # shellcheck source=SCRIPTDIR/lib/state.sh
@@ -81,7 +84,7 @@ usage() { sed -n '7,28p' "$0" | sed 's/^# \{0,1\}//'; }
 cmd="${1:-}"
 case "$cmd" in save|report|restore) shift ;; *) usage >&2; exit 2 ;; esac
 carriers=(); transcript=""; session="${CLAUDE_CODE_SESSION_ID:-}"; undone=""; from=""; pred=""; none=""; none_set=""
-succ_file=""; succ_nocarrier=""; none_switch=""
+succ_file=""; succ_nocarrier=""; none_switch=""; minimum=""
 carrier_of() { # owner/repo#N or its issue URL -> owner/repo#N on stdout, exit 1 where it is neither
   local c="$1"
   [[ $c =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(issues|pull)/([0-9]+)/?$ ]] && c="${BASH_REMATCH[1]}#${BASH_REMATCH[3]}"
@@ -109,6 +112,8 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --succession) if [ "$cmd" != restore ] || [ -z "${2:-}" ]; then usage >&2; exit 2; fi
       succ_file="$2"; shift 2 ;;
+    --minimum) if [ "$cmd" != restore ] || [ -z "${2:-}" ]; then usage >&2; exit 2; fi
+      minimum="$2"; shift 2 ;;
     --none) if [ "$cmd" != restore ] || [ $# -lt 2 ]; then usage >&2; exit 2; fi
       none="$2"; none_set=1; shift 2 ;;
     --predecessor) [ "$cmd" = restore ] || { usage >&2; exit 2; }
@@ -137,6 +142,7 @@ if [ "$cmd" = restore ] && [ -n "$none_set" ]; then
   fi
 fi
 [ -z "$from" ] || [ -z "$succ_file" ] || { echo "restore takes --from or --succession, not both" >&2; exit 2; }
+[ -z "$minimum" ] || [ -n "$succ_file" ] || { echo "restore --minimum takes --succession" >&2; exit 2; }
 nojq=""; command -v jq >/dev/null 2>&1 || nojq=1
 [ -z "$nojq" ] || [ "$cmd" = report ] || { echo "jq missing" >&2; exit 2; }
 [ ${#carriers[@]} -eq 0 ] || command -v gh >/dev/null 2>&1 || { echo "gh missing" >&2; exit 2; }
@@ -176,8 +182,10 @@ if [ "$cmd" = restore ]; then
     # Without gh the carrier is not read: the restore stands without it, and its head says so.
     if [ -n "$from" ] && ! command -v gh >/dev/null 2>&1; then succ_nocarrier="gh is missing, so the carrier $from was not read"; from=""; fi
   fi
-  succ_restore "$from" "$pred" ${carriers[@]+"${carriers[@]}"} || exit 2
-  [ -z "$succ_file" ] || printf 'predecessor=%s\nat=%s\n' "$succ_fpred" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$state_dir/$session-succession.done" \
+  if [ -n "$minimum" ]; then succ_minimum "$minimum" || exit 2
+  else succ_restore "$from" "$pred" ${carriers[@]+"${carriers[@]}"} || exit 2; fi
+  [ -z "$succ_file" ] || printf 'predecessor=%s\nat=%s\n%s' "$succ_fpred" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "${minimum:+minimum=yes$'\n'}" > "$state_dir/$session-succession.done" \
     || echo "cannot write $state_dir/$session-succession.done: the next start reads the succession again" >&2
   exit 0
 fi
@@ -261,7 +269,10 @@ if ! { cp "$work/pairs.txt" "$work/pairs.run" && state_pairs_plain < "$work/pair
 fi
 cs_json="$(printf '%s\n' ${carriers[@]+"${carriers[@]}"} | jq -R 'select(length > 0)' | jq -sc .)" || cs_json='[]'
 unexamined="$(state_unexamined_new "$work/cand.jsonl" "$unexamined_mark" "$state_tx")"
-CLAUDE_PROJECT_DIR="$root" state_worklist "$work/open.jsonl" "$list" "$session" "${unexamined:-0}" "$work" "$cs_json" \
+# Stage b of the old inputs (ww3d/playbook#750, decision 9): the own rc calls of the whole transcript; unread, none
+# settles.
+state_settle_calls "$state_tx" "$work" > "$work/settle.json" || { echo "settle: the own rc calls were not read, no message settles"; rm -f "$work/settle.json"; }
+CLAUDE_PROJECT_DIR="$root" cutlist_settle="$work/settle.json" state_worklist "$work/open.jsonl" "$list" "$session" "${unexamined:-0}" "$work" "$cs_json" \
   || { echo "cannot write $list" >&2; exit 2; }
 [ -z "$state_unfinished" ] || ! grep -q '^reported=1' "$old_marker" 2>/dev/null || rm -f "$old_marker"
 # The self-check (ww3d/playbook#750, decision 5): coverage and balance; a break leaves the cursor where it was.
@@ -275,6 +286,10 @@ breaks="$(jq -r '.check | if type == "array" then .[] else empty end' "$work/che
 own_open="$(jq -r '.ownOpen // 0' "$work/check.json" | tr -d '\r')"
 [ "$state_open" -eq 0 ] || echo "$state_open open in $state_cut (bash .claude/hooks/ticks.sh pending): carry each to a carrier, or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | ungeprueft <reason> | abgelegt <reason> --list $state_cut"
 [ "${own_open:-0}" -eq 0 ] || echo "$own_open own sentences open, without a duty: bash .claude/hooks/ticks.sh pending --own"
+{ IFS= read -r old_open; IFS= read -r old_at; } \
+  <<< "$(jq -r '(.openOld // 0 | tostring), (.oldestOldAt // "-")' "$work/check.json" | tr -d '\r')"
+if ! [[ $old_open =~ ^[0-9]+$ ]]; then echo "old open: not counted, $work/check.json not readable"
+elif [ "$old_open" -gt 0 ]; then echo "$old_open old open, oldest since $old_at: bash .claude/hooks/ticks.sh pending --old"; fi
 
 end_line=""; end_uuid=""
 { IFS= read -r end_line; IFS= read -r end_uuid; } <<< "$(jq -r 'select(has("end")) | .end // {} | (.line // "" | tostring), (.uuid // "")' < "$work/cand.jsonl")" || true

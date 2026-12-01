@@ -138,11 +138,13 @@ if [ -n "$cut_view" ]; then
     [ -n "$line" ] || continue
     if [ "$left" -gt 0 ] || [ $((${#say} + ${#line} + 60)) -ge 9800 ]; then left=$((left + 1)); continue; fi
     say="$say"$'\n'"$line"
-  done <<< "$(jq -r '[.[] | select(.state == "open" and (.own | not))] | sort_by((.at // ""), (.id | ltrimstr("K") | tonumber? // 0))
+  done <<< "$(jq -r '[.[] | select(.state == "open" and (.own | not) and .old == null)] | sort_by((.at // ""), (.id | ltrimstr("K") | tonumber? // 0))
     | reverse[] | "- \(.key) \(.text | .[0:80])"' <<< "$ledger" 2>/dev/null | tr -d '\r')"
   [ "$left" -eq 0 ] || say="$say"$'\n'"(weitere $left offene Kaesten: bash .claude/hooks/ticks.sh pending)"
   own="$(jq '[.[] | select(.state == "open" and .own)] | length' <<< "$ledger" 2>/dev/null | tr -d '\r')"
   [ "${own:-0}" = 0 ] || say="$say"$'\n'"($own eigene Saetze offen, ohne Pflicht: bash .claude/hooks/ticks.sh pending --own)"
+  old_n="$(jq '[.[] | select(.state == "open" and .old != null)] | length' <<< "$ledger" 2>/dev/null | tr -d '\r')"
+  [ "${old_n:-0}" = 0 ] || say="$say"$'\n'"($old_n alt offen, ohne Pflicht: bash .claude/hooks/ticks.sh pending --old)"
 fi
 printf '%s\n' "$say" | mask
 # The last step, after the instruction is out: restore-compact-state.sh misses this line where the hook broke off

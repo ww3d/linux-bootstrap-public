@@ -98,4 +98,54 @@ env PATH="$forge_bin:$PATH" SS_FORGE="$forge" TMPDIR="$cs_tmp" CLAUDE_PROJECT_DI
   "$BASH" "$ss" restore --from ww3d/demo#9 --session n5 --transcript "$fix/su-own-n5.jsonl" > /dev/null 2>&1
 check_contains 'no file: the line in Hand-back is taken as before' 'other-session.jsonl is not on this machine' "$(hist_of n5)"
 
+# --- the full restore does not end in its time: the minimum file from the predecessor's newest list, never none ---
+su_file ww3d/demo#9 "$pt"; hand_back "$own_line"
+ml="$pw/.agent/state/ticks/su-run-1"; mkdir -p "$ml"
+printf '{"boxes":[]}\n' > "$ml/cut-2.json"
+printf '# List\n\n## The maintainer'\''s sentences since the cursor\n\n- [ ] K1 L2 2026-11-30T1000Z human: Den Graureiher zuerst.\n\n## Open entries\n\n- [ ] K2 L5 2026-11-30T1001Z promise: Ich pruefe den Kiebitz.\n' > "$ml/cut-2.md"
+out="$(su_start m1 startup SessionStart '' RESTORE_SWITCH_FULL_S=0.01)"
+f="$(rf m1)"
+check_contains 'deadline: the hook says the minimum file stands' 'Restore after the switch: minimum file written, the full restore ended with exit 124' "$out"
+check_not_contains 'deadline: never "not written"' 'not written' "$out"
+check_contains 'deadline: the file is the minimum one' '# Restore after the switch (minimum)' "$(cat "$f" 2>/dev/null)"
+check_contains 'deadline: the file says what is missing and how it comes' \
+  'the history since then follows with bash .claude/hooks/session-state.sh restore --succession .agent/succession.json' "$(cat "$f" 2>/dev/null)"
+check_contains 'deadline: the order of the succession file' 'Task: ww3d/demo#9' "$(cat "$f" 2>/dev/null)"
+check_contains "deadline: the maintainer's sentence of the list" 'human: Den Graureiher zuerst.' "$(cat "$f" 2>/dev/null)"
+check_contains 'deadline: the open box of the list' 'promise: Ich pruefe den Kiebitz.' "$(cat "$f" 2>/dev/null)"
+check_contains 'deadline: the list named, to close its boxes there' "$ml/cut-2.md - close its boxes there" "$(cat "$f" 2>/dev/null)"
+expect 'deadline: lock on the restore file and chat.md' '1 1' "$(lk_need m1 compact.restore) $(lk_need m1 chat)"
+check_line 'deadline: the marker says the history is the minimum' 'history=minimum' "$(cat "$cs_gate/m1-cut-pending" 2>/dev/null)"
+check_line 'deadline: .done notes the minimum' 'minimum=yes' "$(cat "$proj/.agent/state/m1-succession.done" 2>/dev/null)"
+check_not_contains 'time enough: the full file, not the minimum' '(minimum)' "$(cat "$(rf n1)" 2>/dev/null)"
+
+# --- the minimum file without a list of the predecessor: it says so, and still stands ---
+rm -rf "$ml"
+out="$(su_start m2 startup SessionStart '' RESTORE_SWITCH_FULL_S=0.01)"
+check_contains 'no list: the minimum file stands' 'minimum file written' "$out"
+check_contains 'no list: it names where none was' "_no list under $pw/.agent/state/ticks/su-run-1_" "$(cat "$(rf m2)" 2>/dev/null)"
+expect 'minimum: --minimum without --succession is refused' 2 \
+  "$(CLAUDE_PROJECT_DIR="$proj" "$BASH" "$ss" restore --minimum x --session m3 > /dev/null 2>&1; echo $?)"
+# Neither file can be written: the hook names both exits and the commands, never a silent start.
+printf '{"v":9}\n' > "$proj/.agent/succession.json"
+out="$(su_start m4)"
+check_contains 'neither: the hook names the exit of the full restore and of the minimum file' \
+  'Restore after the switch not written (the full restore ended with exit 2 after' "$out"
+check_contains '  and the exit of the minimum file' 'the minimum file: exit 2)' "$out"
+# The minimum file cannot be put in place (an open file under Windows): the hook says so, with both exits.
+su_file ww3d/demo#9 "$pt"
+stub="$fix/su-stub-mv"; mkdir -p "$stub"
+cat > "$stub/mv" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *-restore.md.tmp*) exit 1 ;; esac
+exec "$(command -v mv)" "\$@"
+STUB
+chmod +x "$stub/mv"
+fresh; said 'Ich lese den Stand ein.' > "$fix/su-own-m5.jsonl"
+out="$(su_event m5 startup | env RESTORE_SWITCH_FULL_S=0.01 PATH="$stub:$forge_bin:$PATH" SS_FORGE="$forge" TMPDIR="$cs_tmp" \
+  CLAUDE_PROJECT_DIR="$proj" CLAUDE_CONFIG_DIR="$cfg" "$BASH" "$restore_cs" 2>&1)"
+check_contains 'open file: the hook says neither file was written' 'Restore after the switch not written (the full restore ended with exit 124' "$out"
+check_contains '  and why the minimum file is missing' 'cannot put ' "$out"
+absent_file 'open file: no half file is left' "$(rf m5).tmp"
+
 finish

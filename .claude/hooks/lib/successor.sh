@@ -282,7 +282,7 @@ succ_restore() { # carrier of the hand-back ('' none), predecessor name ('' = fr
   [ -z "$succ_pnote" ] || { rs_lead="$rs_lead"$'\n\n'"$succ_pnote."; rs_pbox="${succ_pnote#*was not read: }"; }
   rs_note=""; rs_posts=1; rs_checked="$succ_checked"; rs_checked_at="$succ_checked_at"; rs_carriers=(${cs[@]+"${cs[@]}"})
   rs_rules="_none: a successor reads its start and its rule files as at any start_"
-  local restore="$state_dir/$session-restore.md" hs="${succ_hs:-$session}"
+  local restore="$state_dir/$session-restore.md" hs="${succ_hs:-$session}" receipt
   state_unexamined="$(jq -r 'select(has("end")) | .unexaminedNew // 0' < "$work/cand.jsonl" 2>/dev/null | tr -d '\r')"
   if ! { state_restore_render "$work" | cut_mask > "$work/restore.md" && CLAUDE_PROJECT_DIR="$root" TICKS_LOCK_WAIT=10 \
     state_restore_list "$work/restore.md" "$restore" "$session" switch "$hs" "$work/open.jsonl" "$work" "$succ_plist"; }; then
@@ -296,7 +296,21 @@ succ_restore() { # carrier of the hand-back ('' none), predecessor name ('' = fr
   fi
   n="$(restore_bytes "$restore")"; open="$(CLAUDE_PROJECT_DIR="$root" restore_open_count "$session" "$work" 2>/dev/null)"
   [[ $open =~ ^[0-9]+$ ]] || open="$(state_restore_open "$restore")"
-  # The restore file stands: the lock of /controller-mode (require-rule-read.sh) is lifted, and stays so (-restored).
+  succ_gate "$pred" "$saved" "$history" || return 2
+  restore="$succ_shown"; chat="$succ_chat"
+  echo "restore: $restore ($n bytes, at most 10,000; $open open entries)${rs_txnote:+; not read: $rs_txnote}; ${restore%.md}-all.md holds everything whole"
+  if [ -s "$work/receipt.txt" ]; then receipt="$(restore_receipt "" "$open" "$work/receipt.txt")"
+  else receipt="$(CLAUDE_PROJECT_DIR="$root" restore_receipt "$(cutlist_of "$restore")" "$open" 2>/dev/null)"; fi
+  [ -z "$receipt" ] || echo "$receipt"
+  echo "Read it${chat:+ and $chat} in full with the Read tool before the next step; until then require-rule-read.sh holds the tool calls, and pb-hook stop warns at the turn end while a box is open. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $restore; a tick written by hand counts as open."
+}
+
+# The restore file <state>/<session>-restore.md stands: the lock of /controller-mode (require-rule-read.sh) is lifted,
+# and stays so (-restored); the lock and the marker of the switch are set. Globals out: succ_shown (the restore file)
+# and succ_chat (the chat rule file, '' none), in the form the Read tool takes.
+succ_gate() { # predecessor, saved (true|false), history (read|unreadable|minimum)
+  local lines=0
+  succ_shown="$state_dir/$session-restore.md"; succ_chat=""
   # The gate folder may not stand yet (a cleaned temp folder, the session's first step): -restored needs it.
   rm -f "$cut_gate/$session-restore-owed"
   { mkdir -p "$cut_gate" && : > "$cut_gate/$session-restored"; } 2>/dev/null || echo "cannot write $cut_gate/$session-restored" >&2
@@ -304,10 +318,10 @@ succ_restore() { # carrier of the hand-back ('' none), predecessor name ('' = fr
   # The lock and the marker of a compaction, without its net: no boundary follows a switch, so the lock carries no
   # line count and holds until both files are read (or the valve of require-rule-read.sh).
   mkdir -p "$cut_gate" || { echo "cannot write $cut_gate" >&2; return 2; }
-  [ ! -f "$root/.agents/rules/chat.md" ] || chat="$root/.agents/rules/chat.md"
+  [ ! -f "$root/.agents/rules/chat.md" ] || succ_chat="$root/.agents/rules/chat.md"
   if command -v cygpath >/dev/null 2>&1; then
-    restore="$(cygpath -w "$restore" 2>/dev/null || printf '%s' "$restore")"
-    [ -z "$chat" ] || chat="$(cygpath -w "$chat" 2>/dev/null || printf '%s' "$chat")"
+    succ_shown="$(cygpath -w "$succ_shown" 2>/dev/null || printf '%s' "$succ_shown")"
+    [ -z "$succ_chat" ] || succ_chat="$(cygpath -w "$succ_chat" 2>/dev/null || printf '%s' "$succ_chat")"
   fi
   # A marker an earlier cut left is reported first, with done false; a failed report is said before the new marker
   # below replaces it (ww3d/playbook#764).
@@ -318,13 +332,47 @@ succ_restore() { # carrier of the hand-back ('' none), predecessor name ('' = fr
   [ -z "$state_tx" ] || lines="$(wc -l < "$state_tx" | tr -d ' ')"
   # cut=switch lets a lone restore --none through the lock (require-rule-read.sh); the transcript keys its valve
   # per turn.
-  printf 'cut=switch\ntranscript=%s\nneed=compact.restore %s\n%s' "$state_tx" "$restore" "${chat:+need=chat $chat$'\n'}" > "$cut_gate/$session-compact-lock" \
-    || { echo "cannot write the lock" >&2; return 2; }
+  printf 'cut=switch\ntranscript=%s\nneed=compact.restore %s\n%s' "$state_tx" "$succ_shown" "${succ_chat:+need=chat $succ_chat$'\n'}" \
+    > "$cut_gate/$session-compact-lock" || { echo "cannot write the lock" >&2; return 2; }
   printf 'cut=switch\npredecessor=%s\nat=%s\nfrom=%s\ntranscript=%s\nrestore=%s\nneed=compact.restore\n%ssaved=%s\nhistory=%s\nstopHolds=0\n' \
-    "$pred" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$lines" "$state_tx" "$state_dir/$session-restore.md" "${chat:+need=chat$'\n'}" \
-    "$saved" "$history" > "$cut_gate/$session-cut-pending" || { echo "cannot write the marker" >&2; return 2; }
-  echo "restore: $restore ($n bytes, at most 10,000; $open open entries)${rs_txnote:+; not read: $rs_txnote}; ${restore%.md}-all.md holds everything whole"
-  echo "Read it${chat:+ and $chat} in full with the Read tool before the next step; until then require-rule-read.sh holds the tool calls, and pb-hook stop warns at the turn end while a box is open. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $restore; a tick written by hand counts as open."
+    "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$lines" "$state_tx" "$state_dir/$session-restore.md" "${succ_chat:+need=chat$'\n'}" \
+    "$2" "$3" > "$cut_gate/$session-cut-pending" || { echo "cannot write the marker" >&2; return 2; }
+}
+
+# Whole lines up to a share of the restore file's 10,000 bytes (the argument), then a line that the list holds the rest.
+succ_upto() { awk -v max="$1" '{ n += length($0) + 1; if (n > max) { print "_cut at " max " bytes; the list holds the rest_"; exit } print }'; }
+
+# A switch whose full restore did not end in its time (ww3d/playbook#750, decision 19): the restore file from the
+# predecessor's newest list - the order, the maintainer's sentences and the open boxes it holds - with a line on what
+# is missing and the command that brings it, then the lock and the marker as after the full restore. Globals in: those
+# of succ_file_read.
+succ_minimum() { # why the full restore did not end
+  local restore="$state_dir/$session-restore.md" i v="" d="" stamp
+  for ((i = ${#succ_fids[@]} - 1; i >= 0; i--)); do
+    [ -n "$succ_fwd" ] || break
+    d="$succ_fwd/.agent/state/ticks/${succ_fids[i]}"; v="$(cutlist_latest_in "$d")"; [ -z "$v" ] || break
+  done
+  [ -z "$v" ] || [ -r "$v" ] || v=""
+  stamp="$(date -u +%Y-%m-%dT%H%MZ)"
+  {
+    printf '# Restore after the switch (minimum) - %s\n\n' "$stamp"
+    printf 'Missing: %s. This file holds only what the predecessor %s left in its newest list%s; the history since then follows with bash .claude/hooks/session-state.sh restore --succession .agent/succession.json (in the background: it writes the full file in place of this one).\n\n' \
+      "$1" "${succ_fpred:-(not named)}" "${v:+ ($v - close its boxes there)}"
+    printf '## Order\n\nTask: %s\n' "${succ_ftask:-none}"
+    [ ! -f "$root/.agent/brief.md" ] || printf '\nThe start order (.agent/brief.md) holds the session'\''s order: read it in full now.\n'
+    printf '\n## The maintainer'\''s sentences\n\n'
+    if [ -n "$v" ] && grep -q '^## The maintainer'\''s sentences' "$v"; then
+      awk '/^## The maintainer'\''s sentences/ { on = 1; next } on && /^## / { exit } on' "$v" | sed '/./,$!d' | succ_upto 3500
+    else printf '_none in %s_\n' "${v:-a list: the predecessor left none}"; fi
+    printf '\n## Open entries\n\n'
+    if [ -n "$v" ]; then
+      { grep '^- \[ \] ' "$v" || printf '_none_\n'; } | succ_upto 5000
+    else printf '_no list under %s_\n' "${d:-${succ_fwd:-the workDir}/.agent/state/ticks}"; fi
+  } | cut_mask > "$restore.tmp" || { rm -f "$restore.tmp"; echo "cannot write $restore.tmp" >&2; return 2; }
+  mv -f "$restore.tmp" "$restore" || { rm -f "$restore.tmp"; echo "cannot put $restore in place" >&2; return 2; }
+  succ_gate "${succ_fpred:-}" false minimum || return 2
+  echo "restore (minimum): $succ_shown ($(restore_bytes "$restore") bytes); missing: $1"
+  echo "Read it${succ_chat:+ and $succ_chat} in full with the Read tool before the next step; until then require-rule-read.sh holds the tool calls. Then bring the rest in the background: bash .claude/hooks/session-state.sh restore --succession .agent/succession.json."
 }
 
 # A first start without a predecessor (ww3d/playbook#672, decision 3): the lock of /controller-mode goes, and the
