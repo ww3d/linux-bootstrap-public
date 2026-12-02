@@ -26,6 +26,7 @@
 #   --session     default: CLAUDE_CODE_SESSION_ID
 #   close         the only way to close a box; at most three per tool call of the session or a helper; the ref is
 #                 owner/repo#N, its URL, a comment URL, owner/repo@sha or qNNN
+#                 close and check of an older list go to the newest one (cutlist_redirect in lib/cutlist.sh)
 #   check         evidence edited or deleted after the tick, and comments of others the own account edited or
 #                 deleted at a carrier, reopen their box
 #   guard         the Stop check: one warning line while a registered list has an open box, never a block
@@ -52,7 +53,7 @@ here="${BASH_SOURCE[0]%/*}"
 # shellcheck source=SCRIPTDIR/lib/ticks.sh
 . "$here/lib/ticks.sh"
 
-usage() { sed -n '8,46p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '8,47p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # The one registered list, when no --list names one; a list registered under two spellings of its path is one.
 pick_list() {
@@ -106,12 +107,24 @@ case "$cmd" in
   close)
     [ ${#args[@]} -ge 3 ] || { usage >&2; exit 2; }
     [ -n "$list" ] || list="$(pick_list)" || exit 2
-    locked
+    list="$(ticks_abs "$list")"
+    cutlist_redirect "$list" "${args[0]}"; rc=$?
+    [ "$rc" -eq 0 ] || exit "$((rc == 3 ? 0 : rc))"
+    # shellcheck disable=SC2154 # set by cutlist_redirect (lib/cutlist.sh)
+    if [ "$cutlist_to_id" != "${args[0]}" ]; then
+      # The change ids of "gelesen" carry the box id; the tool call is still named by the id it was typed with.
+      [ "${args[1]}" != gelesen ] || args[2]="${args[2]//"${args[0]}."/"$cutlist_to_id."}"
+      export TICKS_NAMED_ID="${args[0]}"; args[0]="$cutlist_to_id"
+    fi
+    # shellcheck disable=SC2154 # set by cutlist_redirect (lib/cutlist.sh)
+    list="$cutlist_to"; locked
     ticks_close "$list" "${args[@]}" ;;
   check)
     [ -n "$list" ] || list="${args[0]:-}"
     [ -n "$list" ] || list="$(pick_list)" || exit 2
-    locked
+    cutlist_redirect "$(ticks_abs "$list")" "" || exit $?
+    # shellcheck disable=SC2154 # set by cutlist_redirect (lib/cutlist.sh)
+    list="$cutlist_to"; locked
     ticks_check "$list" ;;
   guard)
     # --list is a script's call, not the hook's: it reads nothing, so an open stdin cannot hold it.

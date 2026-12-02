@@ -67,8 +67,9 @@ nonet_case() { # session -> a save with the forge, then sentences after its curs
   rm -f "$nonet/gh.log" "$nonet/channel.log"
 }
 nonet_case lgw
-expect 'the save before: exit 0, carriers.txt holds the carrier text' '0 1' \
-  "$rc $(lg_hits "$p/.agent/state/ticks/lgw/carriers.txt" 'Setz den Grenzwert Fischotter')"
+gzip -dc "$p/.agent/state/ticks/lgw/carriers.txt.gz" > "$fix/lg-carriers.txt"
+expect 'the save before: exit 0, carriers.txt.gz holds the carrier text' '0 1' \
+  "$rc $(lg_hits "$fix/lg-carriers.txt" 'Setz den Grenzwert Fischotter')"
 PLAYBOOK_CARRIER_TEXT_CMD="bash $nonet/channel.sh" PLAYBOOK_RESTORE_CLOCK='echo 0' lg_restore "$p" lgw "$t" "$nonet:$PATH"
 r="$(lg_rfile "$p" lgw)"
 expect 'gh fails: the restore ends with 0' 0 "$rrc"

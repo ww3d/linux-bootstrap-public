@@ -10,71 +10,62 @@
     merging. The script checks
     six things and prints each with its finding:
 
-    1. Run line for the head. The newest `full` run line under the heading
-       "How tested" names the head the PR has now (Head equal to the head
-       OID, or a prefix of at least 7 characters). Newest goes by the commit
+    1. Run line for the head. The newest `filtered` or `full` run line under
+       the heading "How tested" names the head the PR has now (Head equal to
+       the head OID, or a prefix of at least 7 characters): the affected tests
+       plus the guard classes at the merge head (.agents/rules/pr.md, section
+       "Test Runs"); a `full` run holds them. Newest goes by the commit
        order, not by the place in the body: the line naming the head, else the
        one naming the youngest ancestor of the head (order from -CommitsPath,
        the working copy at -Root or the PR's commit list); only between equal
        ranks the later line in the body wins - in the working copy also
-       between two ancestors that do not descend from each other. Or one of the documented
-       exceptions:
-       - A diff without code (every changed file is Markdown, under docs/,
-         a .gitignore, the terminology settings under .agents/, in the playbook only (a tree
-         with no sync mark, as below) a consumer manifest consumers/*.yml, or - in a
-         consumer only (the tree holds an .agents/manifest.json: online at the PR head,
-         offline at -Root) - a file the playbook wave
-         writes: .agents/rules/index.json, .agents/core-rules.json, .agents/session-kinds.json,
-         .agents/state-labels.json, .agents/config/ticks.json, .agents/manifest.json,
-         scripts/common/**, the generated .claude/settings.json, the
-         ten hooks of the wave (Test-ManagedClaudePath) and
-         .claude/hooks/tests/**; a consumer's own hooks stay code): a
-         `format` run line names the head; when only review ledger commits
-         follow the newest `format` line, that line may name that commit or any ledger commit
-         after it. Those commits come from the same sources as on the
-         exception path below.
-       - After a full run, the commits after the gated head touch only
-         files without code, test files, both together, or only a review ledger file;
-         or the head is a rebase of the gated head (the code paths of the two
-         trees do not differ). A merge of main into the branch counts by its
-         diff against the first parent, the branch: only files without code
-         like a docs commit, foreign code like own code, unless the commits after the gated head are a pure
-         catch-up of the base proven by test-pure-catch-up.ps1 (a conflict only in version, changelog and generated
-         files allowed): the full run stands, `format` and `filtered` lines of the head are owed. Docs, tests and
-         rebase need BOTH a `format` and a `filtered` run line naming the
-         head; when only review ledger commits follow the last docs, tests or
-         rebase commit, the two lines may name that commit or any ledger commit after it
-         instead. A comment-only fix in a code
-         file is not machine-checkable and does not qualify: it needs a new
-         full run.
+       between two ancestors that do not descend from each other. When only
+       review ledger commits follow the newest line, that line may name that
+       commit or any ledger commit after it. Those commits come from
+       -CommitsPath, else the working copy at -Root when it holds both heads,
+       else the forge; a merge of main into the branch counts by its diff
+       against the first parent, the branch. Any other commit after it - docs,
+       tests, a rebase, a catch-up of the base - owes a new run line at the
+       head. The one exception is a diff without code (every changed file is
+       Markdown, under docs/, a .gitignore, the terminology settings under
+       .agents/, in the playbook only (a tree with no sync mark, as below) a
+       consumer manifest consumers/*.yml, or - in a consumer only (the tree
+       holds an .agents/manifest.json: online at the PR head, offline at
+       -Root) - a file the playbook wave writes: .agents/rules/index.json,
+       .agents/core-rules.json, .agents/session-kinds.json,
+       .agents/state-labels.json, .agents/config/ticks.json,
+       .agents/manifest.json, scripts/common/**, the generated
+       .claude/settings.json, the ten hooks of the wave
+       (Test-ManagedClaudePath) and .claude/hooks/tests/**; a consumer's own
+       hooks stay code): a `format` run line names the head, or a commit after
+       which only review ledger commits follow. A `filtered` line does not
+       count on such a diff, in checks 1, 3 and 4; a `full` line at the head
+       does.
     2. No red test. Every run line checks 1 and 4 rely on says `red: 0`, so a
        newer red run cannot hide behind an older green one.
-    3. Base head. The `Base` of every `full` run line checks 1 and 4 rely on
-       is the current head of the PR's base branch, or the base moved since
-       only by files without code (the paths of the diff Base..base head, from
-       the working copy at -Root when it holds both, else online from the
-       forge's compare). Otherwise - code on main, a Base that is not an
-       ancestor of the base head, or a diff that is not known - the gate fails
-       with "main moved since the full run", except where the full run line sits on a gated head after which only a
-       pure catch-up of the base follows (check 1) and the Base is the proof's old base. Offline without
+    3. Base head. The `Base` of every `filtered` or `full` run line checks 1
+       and 4 rely on is the current head of the PR's base branch, or the base
+       moved since only by files without code (the paths of the diff
+       Base..base head, from the working copy at -Root when it holds both, else
+       online from the forge's compare). Otherwise - code on main, a Base that
+       is not an ancestor of the base head, or a diff that is not known - the
+       gate fails with "main moved since the test run". Offline without
        -BaseSha it is not compared, and the finding says so.
     4. Platforms. Every platform the full-run field of the repo's CLAUDE.md
        names (`**Full run:** ... platforms: Windows (...) and Linux (...)`,
-       read by get-audit-settings.ps1) has its newest `full` run line for the
-       same head as the newest one (a 7-character and a full sha of one commit
-       are the same head), or for an older head the exception of check 1 holds
-       for on its own - the exception counts per platform -, by the platform
-       field of the run line; both lists are split
-       by the one platform rule of get-audit-settings.ps1. The platforms are
-       those of the CLAUDE.md at the PR head and at the base head together, so
-       a PR can neither drop a platform from the field nor add one without a
-       full run on it. A missing platform is red, unless a line `Not run:
-       <platform>, <reason>` stands under "How tested": then the check passes
-       with a warning. Online both CLAUDE.md files come from the forge, read
-       only when a full run line is relied on; offline from -ClaudePath (head)
-       and -BaseClaudePath (base), and without either the platforms are not
-       compared. The check runs only where check 1 relies on a full run line:
-       on the format path (a diff without code) it is skipped.
+       read by get-audit-settings.ps1) has its newest `filtered` or `full` run
+       line for the head, held as in check 1, by the platform field of the run
+       line; both lists are split by the one platform rule of
+       get-audit-settings.ps1. The platforms are those of the CLAUDE.md at the
+       PR head and at the base head together, so a PR can neither drop a
+       platform from the field nor add one without a run on it. A missing
+       platform is red, unless a line `Not run: <platform>, <reason>` stands
+       under "How tested": then the check passes with a warning. Online both
+       CLAUDE.md files come from the forge, read only when a test run line is
+       relied on; offline from -ClaudePath (head) and -BaseClaudePath (base),
+       and without either the platforms are not compared. The check runs only
+       where check 1 relies on a test run line: on the format path (a diff
+       without code) it is skipped.
     5. Review verdict. An APPROVED review by an account other than the PR
        author (the latest review of each account decides, so a later
        CHANGES_REQUESTED withdraws an approve); or a review or PR comment of another
@@ -120,7 +111,7 @@
 
     A full line is the whole suite when selected plus the optional count of
     tests skipped because they cannot run on its platform equals total, and
-    selected is not 0.
+    selected is not 0. A filtered line counts when selected is not 0.
 
     A repo that splits its full run writes one line per part, `Mode full part
     <k>/<n>` (ww3d/playbook#632). The parts count as one full run for a platform
@@ -358,7 +349,7 @@ if ($online) {
 }
 
 # The repo's CLAUDE.md at a ref (online) or from -ClaudePath / -BaseClaudePath (offline); $null when there is
-# none. Online it is fetched only by check 4, which needs it only when a full run line is relied on.
+# none. Online it is fetched only by check 4, which needs it only when a test run line is relied on.
 $readClaudeFile = {
     param([string] $File)
     if (-not $File) { return $null }
@@ -457,6 +448,7 @@ $forgeFiles = {
 $runLine = [System.Collections.Generic.List[pscustomobject]]::new()
 $ignored = [System.Collections.Generic.List[string]]::new()
 $partial = [System.Collections.Generic.List[string]]::new()
+$empty = [System.Collections.Generic.List[string]]::new()
 # `Mode full part <k>/<n>` lines (ww3d/playbook#632): one part of a full run that a repo split; they
 # become one full run line per head and platform once all n parts stand there.
 $partLine = [System.Collections.Generic.List[pscustomobject]]::new()
@@ -504,6 +496,8 @@ foreach ($raw in ($body -split "`r?`n")) {
     # A full run is the whole suite less the tests skipped because they cannot run on its platform
     # (`skipped <n>`): any other partial count is a filtered run under the wrong name, and 0 selected ran nothing.
     if ($mode -eq 'full' -and ($chosen + $skipped -ne $total -or $chosen -eq 0)) { $partial.Add($text); continue }
+    # A filtered run that ran nothing covers no head.
+    if ($mode -eq 'filtered' -and $chosen -eq 0) { $empty.Add($text); continue }
     $platform = @(& $platformsOf $field[9])
     $runLine.Add([pscustomobject]@{ Sha = $sha.ToLowerInvariant(); Basis = $basis; Mode = $mode; Red = $red; Platform = $platform; Text = $text })
 }
@@ -561,6 +555,7 @@ $add = {
 $note = if ($ignored.Count -gt 0) { " ($($ignored.Count) malformed run line(s) ignored)" } else { '' }
 $note += $partNote
 if ($partial.Count -gt 0) { $note += " ($($partial.Count) full run line(s) ignored: selected is not total less its platform skips, or selected is 0)" }
+if ($empty.Count -gt 0) { $note += " ($($empty.Count) filtered run line(s) ignored: selected is 0)" }
 
 # The newest of several run lines by the commit order, not by its place in the body (a PR may write new lines on
 # top): a line naming the head first, then the youngest ancestor of the head; a line whose commit is not known ranks
@@ -612,7 +607,6 @@ $newestOf = {
     }
     $pick | Select-Object -Last 1
 }
-$newestFull = & $newestOf @($runLine | Where-Object Mode -EQ 'full')
 $formatHead = @($runLine | Where-Object { $_.Mode -eq 'format' -and (& $namesHead $_.Sha) }) | Select-Object -Last 1
 
 # No code: Markdown, docs/, a .gitignore, whose lines no build or test reads (a tracked file stays
@@ -624,10 +618,9 @@ $formatHead = @($runLine | Where-Object { $_.Mode -eq 'format' -and (& $namesHea
 # .github/workflows/** stays code.
 $docs = '(?i)\.md$|^docs/|(^|/)\.gitignore$|^\.agents/config/terminology\.yml$|^LICENSE(\.txt)?$|^(\.github/|docs/)?CODEOWNERS$|^\.github/ISSUE_TEMPLATE/|^\.github/dependabot\.yml$'
 # The playbook's consumer manifests consumers/*.yml are no code in the playbook only (maintainer, 2026-11-08,
-# ww3d/playbook#563): no test of the suite reads the real manifests, and in place of a full run the author
+# ww3d/playbook#563): no test of the suite reads the real manifests, and in place of a test run the author
 # runs the schema check. A consumer's own consumers/<x>.yml is not a manifest and stays code.
 $manifestPath = '^consumers/[^/]+\.yml$'
-$tests = '(?i)(^|/)(tests?|__tests__)/|\.tests?\.\w+$|\.spec\.\w+$|_test\.go$'
 # A review round's ledger file is committed by the dev with its next push; it carries no code,
 # so it owes no run line.
 $ledger = '(?i)^docs/decisions/[^/]+-ledger\.jsonl$'
@@ -687,7 +680,7 @@ $commitsAfter = {
     $rebase = $false
     $fail = ''
     switch ($source) {
-        'none' { $fail = 'the commits after it are not known (no -CommitsPath and no working copy at -Root holding both heads), the exception cannot be checked' }
+        'none' { $fail = 'the commits after it are not known (no -CommitsPath and no working copy at -Root holding both heads)' }
         'git' {
             if ((& $git @('merge-base', '--is-ancestor', $Gated, $head)).Ok) { $after = @(& $localAfter $Gated) } else { $rebase = $true }
         }
@@ -733,14 +726,6 @@ $moreThanLedgerAfter = {
     } else { '' }
 }
 
-# The documented exception from a full run line on an older head (check 1, and check 4 for a platform whose newest
-# full run line names an older head): every commit after it touches only files without code, tests, both, or a review
-# ledger file, or the head is a rebase with identical code paths; docs, tests and a rebase want a format and a filtered
-# run line naming the head, or a commit after which only review ledger commits follow. Ok, Detail (the finding after the
-# gated head) and Line (the format and filtered run lines found for it).
-# Gated shas whose later commits (code, or docs and tests moving the Base) are a proven pure catch-up
-# (test-pure-catch-up.ps1), each with
-# its proof: the full run on the gated head stands for the new head (ww3d/playbook#435), check 3 reads it too.
 $resolvedNoteOf = {
     param($CatchUp)
     $resolved = @($CatchUp | ForEach-Object { $_.PSObject.Properties['ResolvedConflicts'] } | ForEach-Object { $_.Value } | Where-Object { $_ })
@@ -749,128 +734,23 @@ $resolvedNoteOf = {
     if ($generated.Count -gt 0) { $note += "; generated files conflicted ($($generated -join ', ')): their generator check at the head is owed" }
     $note
 }
-$pureAtGated = @{}
-$pureScript = Join-Path $PSScriptRoot 'test-pure-catch-up.ps1'
-# Gated shas followed only by docs and tests: the base-head check tries their proof when it needs it (#654).
-$pureLater = @{}
-$tryPure = {
-    param([string] $Gated)
-    $proof = $null
-    try {
-        $proof = (& $pureScript -Reviewed $Gated -Head $head -Base $baseHead -Root $workingCopy -Json | Out-String) | ConvertFrom-Json
-    } catch {
-        $proof = $null
-    }
-    $global:LASTEXITCODE = 0
-    if ($proof -and $proof.Pure) { $pureAtGated[$Gated] = $proof; return $proof }
-    $null
-}
-$exceptionFrom = {
-    param([string] $Gated)
-    $found = & $commitsAfter $Gated
-    $after = $found.After
-    $rebase = $found.Rebase
-    $fail = $found.Fail
-    $rebaseCode = $false
-    if ($rebase) {
-        # Not a descendant: a rebase is fine when no code path differs between the two trees.
-        $changed = @((& $git @('diff', '--name-only', $Gated, $head)).Line | Where-Object { $_.Trim() -and -not (& $isNoCodePath $_) })
-        if ($changed.Count -gt 0) {
-            $fail = "the head is not a descendant of it and code paths differ ($(@($changed | Select-Object -First 3) -join ', '))"
-            $rebaseCode = $true
-        }
-    }
 
-    $bad = [System.Collections.Generic.List[string]]::new()
-    $onlyLedger = -not $rebase
-    # The newest commit after the gated head that is not a ledger commit; the ledger commits after it owe no run line.
-    $lastWork = ''
-    # The ledger commits after lastWork up to the head: a run line at any of them covers the head too.
-    $ledgerTail = [System.Collections.Generic.List[string]]::new()
-    foreach ($later in $after) {
-        $path = @($later.files)
-        if (& $isLedgerCommit $path) { $ledgerTail.Add("$($later.sha)"); continue }
-        $onlyLedger = $false
-        $lastWork = "$($later.sha)"
-        $ledgerTail.Clear()
-        # Docs, tests, or both together: every file of the commit is one or the other.
-        $docsOrTests = $path.Count -gt 0 -and @($path | Where-Object { $_ -notmatch $tests -and -not (& $isNoCodePath $_) }).Count -eq 0
-        if (-not $docsOrTests) { $bad.Add((& $short $later.sha)) }
-    }
-    if ($rebase -and -not $fail) {
-        # A rebase head's own ledger commits on top owe no run line either: walk down to the first other commit.
-        $lastWork = $head
-        $ledgerTail.Clear()
-        while ($true) {
-            $path = @((& $git @('diff-tree', '--no-commit-id', '--name-only', '-r', $lastWork)).Line | Where-Object { $_.Trim() })
-            if (-not (& $isLedgerCommit $path)) { break }
-            $ledgerTail.Add($lastWork)
-            $parent = & $git @('rev-parse', '--verify', '--quiet', "$lastWork^")
-            if (-not $parent.Ok) { break }
-            $lastWork = "$($parent.Line[0])".Trim()
-        }
-    }
-    # Own code after the gated head, or a rebase onto code: a proven pure catch-up of the base (the PR's own diff
-    # unchanged, only version, changelog and generated files conflicted) keeps the full run; the format and
-    # filtered lines of the head are still owed, below.
-    $pure = $null
-    if (($bad.Count -gt 0 -or $rebaseCode) -and -not $found.Fail -and $baseHead) {
-        $pure = & $tryPure $Gated
-        if ($pure) {
-            $bad.Clear()
-            $fail = ''
-        }
-    } elseif (-not $onlyLedger -and -not $found.Fail -and $baseHead) {
-        # Only docs and tests follow: main's own commits may still move the Base of the full run; the proof is
-        # tried when the base-head check asks for it (ww3d/playbook#654).
-        $pureLater[$Gated] = $true
-    }
-    # The format and filtered lines name the head, or the last non-ledger commit when only ledger commits follow it.
-    $lineAt = if ($lastWork -and -not (& $namesHead $lastWork)) { $lastWork } else { '' }
-    # A run line names the head, the last non-ledger commit, or a ledger commit after it: only ledger commits follow.
-    $coversHead = {
-        param([string] $Sha)
-        (& $namesHead $Sha) -or ($lineAt -and (& $sameHead $Sha $lineAt)) -or
-        @($ledgerTail | Where-Object { & $sameHead $Sha $_ }).Count -gt 0
-    }
-    $exceptionLine = {
-        param([string] $Mode)
-        @($runLine | Where-Object { $_.Mode -eq $Mode -and (& $coversHead $_.Sha) }) | Select-Object -Last 1
-    }
-    $format = & $exceptionLine 'format'
-    $filtered = & $exceptionLine 'filtered'
-    $missing = @(if (-not $format) { 'format' }; if (-not $filtered) { 'filtered' })
-    $named = if ($lineAt) { "the head or $(& $short $lineAt), the last commit before the review ledger commits, or a ledger commit after it" } else { 'the head' }
-
-    $ok = $false
-    $detail = if ($fail) {
-        $fail
-    } elseif ($bad.Count -gt 0) {
-        "commit(s) $($bad -join ', ') touch more than docs and tests"
-    } elseif ($onlyLedger) {
-        $ok = $true
-        'every commit after it touches only a review ledger file'
-    } elseif ($missing.Count -gt 0) {
-        "the exception needs a format and a filtered run line for $named (missing: $($missing -join ', '))"
-    } else {
-        $ok = $true
-        $what = if ($pure) {
-            "after it only a pure catch-up of the base ($(& $short $pure.OldBase) -> $(& $short $pure.NewBase)$(& $resolvedNoteOf $pure)), the full run stands"
-        } elseif ($rebase) { 'the head is a rebase with identical code paths' } else { 'every commit after it touches only docs and tests' }
-        "$what, and a format and a filtered run line name $named (documented exception)"
-    }
-    [pscustomobject]@{ Ok = $ok; Detail = $detail; Line = @(@($format, $filtered) | Where-Object { $_ }) }
-}
-
-# The run lines checks 1 and 2 rely on, and whether the Basis of the newest full line counts.
+# The run lines checks 1 and 2 rely on, and whether the Basis of the test run lines counts.
 $relied = [System.Collections.Generic.List[pscustomobject]]::new()
 $basisCounts = $false
+# A test run is a `filtered` run (the affected tests plus the guard classes) or a `full` one, which holds them.
+# A diff without code owes its format line, which a filtered run does not replace: only a full one counts there.
+$testLine = @($runLine | Where-Object { $_.Mode -eq 'full' -or ($_.Mode -eq 'filtered' -and -not $noCode) })
+$newestTest = & $newestOf $testLine
+# Why a run line on a commit does not cover the merge head; empty when it names the head or only review ledger
+# commits follow it.
+$notCovering = { param([string] $Sha) if (& $namesHead $Sha) { '' } else { & $moreThanLedgerAfter -Sha $Sha } }
 
-# 1. a full run line for the head, a format line for a diff without code, or the documented exception
-if ($newestFull -and (& $namesHead $newestFull.Sha)) {
-    $relied.Add($newestFull)
+# 1. a test run line for the head, or a format line for a diff without code
+if ($newestTest -and (& $namesHead $newestTest.Sha)) {
+    $relied.Add($newestTest)
     $basisCounts = $true
-    & $add 'run-line' $true "newest full run line names the head $(& $short $head)$note$(& $stampNote)"
+    & $add 'run-line' $true "newest $($newestTest.Mode) run line names the head $(& $short $head)$note$(& $stampNote)"
 } elseif ($noCode) {
     $newestFormat = & $newestOf @($runLine | Where-Object Mode -EQ 'format')
     $noFormat = "the diff holds no code, but no format run line names the head $(& $short $head)"
@@ -890,21 +770,25 @@ if ($newestFull -and (& $namesHead $newestFull.Sha)) {
             & $add 'run-line' $true "the diff holds no code; $at, and every commit after it touches only a review ledger file$note$(& $stampNote)"
         }
     }
-} elseif (-not $newestFull) {
-    & $add 'run-line' $false "no run line with Mode full under 'How tested'$note$(& $stampNote)"
+} elseif (-not $newestTest) {
+    & $add 'run-line' $false "no run line with Mode filtered or full under 'How tested'$note$(& $stampNote)"
 } else {
-    $relied.Add($newestFull)
+    $relied.Add($newestTest)
     $basisCounts = $true
-    $exception = & $exceptionFrom $newestFull.Sha
-    foreach ($line in $exception.Line) { $relied.Add($line) }
-    & $add 'run-line' $exception.Ok "newest full run line names $(& $short $newestFull.Sha), the head is $(& $short $head); $($exception.Detail)$note$(& $stampNote)"
+    $why = & $notCovering $newestTest.Sha
+    $at = "newest $($newestTest.Mode) run line names $(& $short $newestTest.Sha), the head is $(& $short $head)"
+    if ($why) {
+        & $add 'run-line' $false "$at; $why; the affected tests plus the guard classes are owed at the merge head$note$(& $stampNote)"
+    } else {
+        & $add 'run-line' $true "$at; every commit after it touches only a review ledger file$note$(& $stampNote)"
+    }
 }
 
-# 4. a full run on every platform the full-run field of the repo's CLAUDE.md names. Runs before
-#    check 2, because the full run lines of further platforms join the lines check 2 holds to red: 0.
+# 4. a test run on every platform the full-run field of the repo's CLAUDE.md names. Runs before
+#    check 2, because the test run lines of further platforms join the lines check 2 holds to red: 0.
 if ($basisCounts) {
     # The CLAUDE.md at the head and at the base head together: a PR that drops a platform from the field, or adds
-    # one, still needs a full run on it.
+    # one, still needs a run on it.
     $claudeHead = & $readClaude $head $offlineClaude
     $claudeBase = & $readClaude $baseHead $offlineBaseClaude
     if ($null -eq $claudeHead -and $null -eq $claudeBase) {
@@ -925,38 +809,33 @@ if ($basisCounts) {
         if ($required.Count -eq 0) {
             & $add 'platforms' $true 'the full-run field of CLAUDE.md names no platform'
         } else {
-            # Per platform its newest full run line: the head of the newest one, or an older head the documented exception
-            # holds for. Every full run line of that head on that platform counts and is held to red: 0 too.
+            # Per platform its newest test run line, which covers the head like the one of check 1. Every test run
+            # line of that head on that platform counts and is held to red: 0 too.
             $absent = [System.Collections.Generic.List[string]]::new()
             $stale = [System.Collections.Generic.List[string]]::new()
-            $earlier = [System.Collections.Generic.List[string]]::new()
             foreach ($name in $required) {
-                $own = @($runLine | Where-Object { $_.Mode -eq 'full' -and $_.Platform -contains $name.ToLowerInvariant() })
+                $own = @($testLine | Where-Object { $_.Platform -contains $name.ToLowerInvariant() })
                 $newest = & $newestOf $own
                 if (-not $newest) { $absent.Add($name); continue }
-                foreach ($line in @($own | Where-Object { & $sameHead $_.Sha $newest.Sha })) { if (-not $relied.Contains($line)) { $relied.Add($line) } }
-                if (& $sameHead $newest.Sha $newestFull.Sha) { continue }
-                $exception = & $exceptionFrom $newest.Sha
-                foreach ($line in $exception.Line) { if (-not $relied.Contains($line)) { $relied.Add($line) } }
-                if ($exception.Ok) {
-                    $earlier.Add("$name at $(& $short $newest.Sha)")
-                } else {
+                $why = & $notCovering $newest.Sha
+                if ($why) {
                     $absent.Add($name)
-                    $stale.Add("$name has its newest full run line for $(& $short $newest.Sha): $($exception.Detail)")
+                    $stale.Add("$name has its newest test run line for $(& $short $newest.Sha): $why")
+                    continue
                 }
+                foreach ($line in @($own | Where-Object { & $sameHead $_.Sha $newest.Sha })) { if (-not $relied.Contains($line)) { $relied.Add($line) } }
             }
             $excused = @($absent | Where-Object { $notRun.ContainsKey($_.ToLowerInvariant()) })
             $open = @($absent | Where-Object { $_ -notin $excused })
             $named = "CLAUDE.md names $($required -join ', ')$(if ($origin.Count -gt 0) { " ($($origin -join '; '))" })"
             $older = if ($stale.Count -gt 0) { " ($($stale -join '; '))" } else { '' }
             if ($open.Count -gt 0) {
-                & $add 'platforms' $false "$named; no full run line for $(& $short $newestFull.Sha) on $($open -join ', ') and no 'Not run: <platform>, <reason>' line under 'How tested'$older"
+                & $add 'platforms' $false "$named; no filtered or full run line for $(& $short $head) on $($open -join ', ') and no 'Not run: <platform>, <reason>' line under 'How tested'$older"
             } elseif ($excused.Count -gt 0) {
                 $why = @($excused | ForEach-Object { "Not run: $($notRun[$_.ToLowerInvariant()])" }) -join '; '
-                & $add 'platforms' $true "warning: $named; no full run on $($excused -join ', ') ($why)$older" $true
+                & $add 'platforms' $true "warning: $named; no test run on $($excused -join ', ') ($why)$older" $true
             } else {
-                $via = if ($earlier.Count -gt 0) { " or the documented exception after an older one covers each ($($earlier -join ', '))" } else { ' covers each' }
-                & $add 'platforms' $true "$named; a full run line for $(& $short $newestFull.Sha)$via"
+                & $add 'platforms' $true "$named; a test run line for $(& $short $head) covers each"
             }
         }
     }
@@ -977,9 +856,9 @@ if ($relied.Count -eq 0) {
     }
 }
 
-# 3. the full run was made on the current head of the base branch
+# 3. the test run was made on the current head of the base branch
 #    A base that moved since only by files without code (the diff Base..base head) counts as not moved: merged
-#    into the head, it changes no code path. The Base of every full run line relied on is held so, one per platform.
+#    into the head, it changes no code path. The Base of every test run line relied on is held so, one per platform.
 # The paths of the diff from a Base to the base head: from the working copy at -Root when it holds both, else online
 # from the forge's compare; Fail says why they are not known.
 $baseMoveOf = {
@@ -1007,25 +886,12 @@ $baseMoveOf = {
     $fail = if (@($page | ForEach-Object { if ($_.PSObject.Properties['files']) { $_.files } }).Count -ge 300) { 'the forge lists 300 files or more between them' } else { '' }
     [pscustomobject]@{ File = $file; Fail = $fail }
 }
-# A Base is covered when every full run line relied on with it sits on a gated head whose code after it is a proven
-# pure catch-up, and the proof's old base is that Base.
-$pureCovers = {
-    param([string] $Basis)
-    $own = @($relied | Where-Object { $_.Mode -eq 'full' -and (& $sameHead $_.Basis $Basis) })
-    foreach ($line in $own) {
-        foreach ($gated in @($pureLater.Keys | Where-Object { (& $sameHead $line.Sha $_) -and -not $pureAtGated.ContainsKey($_) })) { $null = & $tryPure $gated }
-    }
-    $own.Count -gt 0 -and @($own | Where-Object {
-            $line = $_
-            @($pureAtGated.Keys | Where-Object { (& $sameHead $line.Sha $_) -and (& $sameHead "$($pureAtGated[$_].OldBase)" $Basis) }).Count -eq 0
-        }).Count -eq 0
-}
 if ($basisCounts) {
-    $basisOf = @($relied | Where-Object Mode -EQ 'full' | ForEach-Object Basis | Select-Object -Unique)
+    $basisOf = @($relied | Where-Object { $_.Mode -in 'filtered', 'full' } | ForEach-Object Basis | Select-Object -Unique)
     $isBaseHead = { param([string] $Basis) $Basis.Length -ge 7 -and $baseHead.Length -ge 7 -and
         ($baseHead.StartsWith($Basis, [StringComparison]::OrdinalIgnoreCase) -or $Basis.StartsWith($baseHead, [StringComparison]::OrdinalIgnoreCase)) }
     if (-not $baseHead) {
-        & $add 'base-head' $true "Base $(& $short $newestFull.Basis) is not compared (no -BaseSha)"
+        & $add 'base-head' $true "Base $(& $short $newestTest.Basis) is not compared (no -BaseSha)"
     } else {
         $finding = [System.Collections.Generic.List[string]]::new()
         $moved = $false
@@ -1038,13 +904,9 @@ if ($basisCounts) {
                 $finding.Add("Base $(& $short $basis): main moved since only by files without code$list")
                 continue
             }
-            if (& $pureCovers $basis) {
-                $finding.Add("Base $(& $short $basis): main moved since by code, but only a pure catch-up of the base follows the full run (proven by test-pure-catch-up.ps1)")
-                continue
-            }
             $moved = $true
             $why = if ($move.Fail) { $move.Fail } else { "code paths changed ($(@($code | Select-Object -First 3) -join ', '))$(if ($code -cmatch $syncPath) { & $stampNote })" }
-            $finding.Add("main moved since the full run: Base $(& $short $basis), the base head is $(& $short $baseHead); $why")
+            $finding.Add("main moved since the test run: Base $(& $short $basis), the base head is $(& $short $baseHead); $why")
         }
         & $add 'base-head' (-not $moved) ($finding -join '; ')
     }
@@ -1216,8 +1078,8 @@ $heldBy = {
     $resolvedNote = & $resolvedNoteOf $proof
     $patchIdNote = if ($proof.PatchId) { "patch-id $(& $short $proof.PatchId)" } else { 'no patch-id: version and changelog only' }
     "after it only a pure catch-up of the base ($(& $short $proof.OldBase) -> $(& $short $proof.NewBase), " +
-    "$patchIdNote$resolvedNote), review ledger commits aside: the review stands, and the full run stands with a format and a filtered" +
-    ' run line for the head (.agents/rules/pr.md, section "Test Runs")'
+    "$patchIdNote$resolvedNote), review ledger commits aside: the review stands, the run checks stay" +
+    ' (.agents/rules/pr.md, section "Test Runs")'
 }
 $holds = @($approver | Where-Object { & $holdsFor $_ $approvedAt[$_] })
 $staleNote = @($approver | Where-Object { -not (& $namesHead $approvedAt[$_]) } | ForEach-Object {

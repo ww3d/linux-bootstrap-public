@@ -34,7 +34,7 @@
     - anchor-open       - the anchor issue is open.
     - moved-fix         - find-moved-fixes.ps1 reports none.
     - size              - over 1,000 changed lines or 40 files without `Size exception: <reason>`
-                          under "## Design" in the anchor issue. Tests (the merge gate's pattern),
+                          under "## Design" in the anchor issue. Tests (by path or name),
                           files marked `linguist-generated` at the base, and pure renames do not
                           count.
 

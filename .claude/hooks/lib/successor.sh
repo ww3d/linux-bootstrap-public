@@ -40,7 +40,7 @@ succ_posix() { # path -> the form bash reads
 succ_file_read() { # path
   local raw t lines=()
   raw="$(jq -r 'select(.v == 1) | (.predecessor.name // "" | tostring), (.task // "" | tostring), (.workDir // "" | tostring),
-    ((.transcripts // [])[] | strings)' "$1" 2>/dev/null | tr -d '\r')" || return 2
+    ((.transcripts // [])[] | strings)' 2>/dev/null < "$1" | tr -d '\r')" || return 2
   [ -n "$raw" ] || return 2
   mapfile -t lines <<< "$raw"
   succ_fpred="${lines[0]}"; succ_ftask="${lines[1]}"; succ_fwd=""; succ_ftxs=(); succ_fids=()
@@ -81,7 +81,7 @@ succ_bookmark() {
   succ_from_i=-1; succ_mark=""
   for ((i = ${#succ_fids[@]} - 1; i >= 0; i--)); do
     if [ -z "$succ_fwd" ] || [ ! -r "${succ_ftxs[i]}" ]; then continue; fi
-    if jq -e '(.cursor.uuid // "") != "" or (.cursor.line // null) != null' "$succ_fwd/.agent/state/${succ_fids[i]}.json" > /dev/null 2>&1; then
+    if jq -e '(.cursor.uuid // "") != "" or (.cursor.line // null) != null' > /dev/null 2>&1 < "$succ_fwd/.agent/state/${succ_fids[i]}.json"; then
       succ_from_i=$i; succ_mark="$succ_fwd/.agent/state/${succ_fids[i]}.json"; return 0
     fi
   done
@@ -127,7 +127,7 @@ succ_find_tx() {
 # The folder the predecessor's transcript names as its cwd, bash form: nothing where it names none.
 succ_pred_cwd() {
   local cwd
-  cwd="$(jq -r 'select(.cwd != null) | .cwd' "$succ_read" 2>/dev/null | head -n 1 | tr -d '\r')"
+  cwd="$(jq -r 'select(.cwd != null) | .cwd' 2>/dev/null < "$succ_read" | head -n 1 | tr -d '\r')"
   ! command -v cygpath >/dev/null 2>&1 || [ -z "$cwd" ] || cwd="$(cygpath -u "$cwd" 2>/dev/null || printf '%s' "$cwd")"
   printf '%s' "$cwd"
 }
@@ -171,7 +171,7 @@ succ_counted() { # -> the line on stdout
   for i in "${dirs[@]}"; do
     for m in "$i/unexamined.json" "$i/restored.json"; do
       [ -r "$m" ] || continue
-      u="$(jq -r '.uuid // empty' "$m" 2>/dev/null | tr -d '\r')"; [ -n "$u" ] || continue
+      u="$(jq -r '.uuid // empty' 2>/dev/null < "$m" | tr -d '\r')"; [ -n "$u" ] || continue
       l="$(grep -n -F "\"uuid\":\"$u\"" "$succ_read" | tail -n 1 | cut -d: -f1)"
       [ -z "$l" ] || [ "$l" -le "$max" ] || max=$l
     done
@@ -247,7 +247,7 @@ succ_restore() { # carrier of the hand-back ('' none), predecessor name ('' = fr
     succ_cfile="$work/cursor.json"; succ_hs="$(succ_id_of "$succ_tx")"
     # The state file in the clone the transcript names holds the newest cursor; the check line stands without it.
     local sf; sf="$(succ_pred_cwd)/.agent/state/$succ_hs.json"
-    ! jq -e '(.cursor.uuid // "") != "" or (.cursor.line // null) != null' "$sf" > /dev/null 2>&1 || succ_cfile="$sf"
+    ! jq -e '(.cursor.uuid // "") != "" or (.cursor.line // null) != null' > /dev/null 2>&1 < "$sf" || succ_cfile="$sf"
   fi
   if [ -z "$pred" ]; then pred="$(succ_id_of "$succ_tx")" || pred=""; fi
   local start=1

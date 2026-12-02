@@ -94,6 +94,60 @@ expect 'receipt: exit 0 without a line stays unsent' 'false -' "$(receipt_case n
 expect 'receipt: two lines stay unsent' 'false -' "$(receipt_case two 'echo a; echo b')"
 expect 'receipt: another exit with a line stays unsent' 'false -' "$(receipt_case refused 'echo "rcp r1"; exit 3')"
 
+expect 'receipt: a refused line keeps the reason and the count' 'exit 3: nein 1' \
+  "$(receipt_case why 'echo nein >&2; exit 3' >/dev/null; jq -r '"\(.sendError) \(.sendTries)"' "$rcp/cuts.jsonl" | tr -d '\r')"
+
+# --- a line the channel refuses holds up none; each line goes as a file, however long (ww3d/playbook#750) ---
+hf="$fix/cut-byfile"; mkdir -p "$hf"
+printf -v long '%045000d' 0
+{ printf '{"v":1,"session":"bad","boundaryUuid":"x1","notChecked":[],"sent":false}\n'
+  printf '{"v":1,"session":"long","boundaryUuid":"x2","notChecked":[],"pad":"%s","sent":false}\n' "$long"
+  printf '{"v":1,"session":"after","boundaryUuid":"x3","notChecked":[],"sent":false}\n'; } > "$hf/cuts.jsonl"
+# The stand-in notes verb, switch, session, length of the file and its path, and refuses the session "bad".
+cat > "$hf/send.sh" <<'STUB'
+#!/usr/bin/env bash
+d="${0%/*}"
+printf '%s %s %s %s %s\n' "$1" "$2" "$(jq -r .session "$3" | tr -d '\r')" "$(wc -c < "$3" | tr -d ' ')" "$3" >> "$d/got"
+grep -c send "$3" >> "$d/fields"
+if grep -q '"session":"bad"' "$3"; then echo "unknown session ghp_abcdefghijklmnopqrstuvwxyz" >&2; exit 1; fi
+echo receipt
+STUB
+# shellcheck disable=SC2016 # the text of the driver script, expanded when it runs
+printf '. %q\ncut_send "$1"\n' "$hooks/lib/cut.sh" > "$hf/run.sh"
+by_file() { PLAYBOOK_CUT_CLOCK='echo 0' PLAYBOOK_CARRIER_TEXT_CMD="bash $hf/send.sh" bash "$hf/run.sh" "$hf/cuts.jsonl"; }
+by_file
+expect 'by file: every line goes as report --file' 'report --file bad|report --file long|report --file after' \
+  "$(awk '{ print $1, $2, $3 }' "$hf/got" | paste -s -d '|')"
+expect 'by file: the line of 45,000 characters comes whole and is sent' 'true true' \
+  "$(awk '$3 == "long" { big = ($4 > 45000) } END { print (big ? "true" : "false") }' "$hf/got") $(sed -n 2p "$hf/cuts.jsonl" | jq -r .sent | tr -d '\r')"
+expect 'refused: the later lines are sent, the refused one stays' 'false true true' \
+  "$(jq -r .sent "$hf/cuts.jsonl" | tr -d '\r' | paste -s -d ' ')"
+expect 'refused: the reason is masked' 'exit 1: unknown session ghp_[masked]' "$(jq -r '.sendError // empty' "$hf/cuts.jsonl" | tr -d '\r')"
+expect 'by file: no temp file stays' 0 "$(awk '{ print $5 }' "$hf/got" | while IFS= read -r p; do [ ! -e "$p" ] || echo "$p"; [ ! -e "$p.err" ] || echo "$p.err"; done | grep -c .)"
+# A line not tried yet goes before the refused one.
+printf '{"v":1,"session":"new","boundaryUuid":"x4","notChecked":[],"sent":false}\n' >> "$hf/cuts.jsonl"
+: > "$hf/got"; by_file
+expect 'refused: it comes again, behind the line not tried yet' 'new bad' "$(awk '{ print $3 }' "$hf/got" | paste -s -d ' ')"
+expect 'refused: tries are counted, every line stands once' '2 4' \
+  "$(jq -r '.sendTries // empty' "$hf/cuts.jsonl" | tr -d '\r') $(grep -c . "$hf/cuts.jsonl")"
+expect 'refused: what goes to the channel carries no send fields' 0 "$(grep -c -v '^0' "$hf/fields")"
+# Taken at last: the reason and the count leave the line.
+printf '#!/usr/bin/env bash\necho receipt\n' > "$hf/send.sh"; by_file
+expect 'taken later: sent, without reason and count' 'true false false' \
+  "$(head -n 1 "$hf/cuts.jsonl" | jq -r '"\(.sent) \(has("sendError")) \(has("sendTries"))"' | tr -d '\r')"
+# A send the end of the report cuts short marks nothing.
+printf '{"v":1,"session":"cutoff","boundaryUuid":"x5","notChecked":[],"sent":false}\n' > "$hf/cuts.jsonl"
+printf '#!/usr/bin/env bash\nexit 124\n' > "$hf/send.sh"
+PLAYBOOK_CUT_CLOCK='echo 70' PLAYBOOK_CARRIER_TEXT_CMD="bash $hf/send.sh" bash "$hf/run.sh" "$hf/cuts.jsonl"
+expect 'cut short: no reason, no count' 'false false' "$(jq -r '"\(.sent) \(has("sendTries"))"' "$hf/cuts.jsonl" | tr -d '\r')"
+# A TERM while sending: neither the file of the line nor its error file stays (REQ-1702).
+# shellcheck disable=SC2016 # the text of the stand-in and the driver, expanded when they run
+{ printf '#!/usr/bin/env bash\nkill -TERM "$(cat "${0%%/*}/pid")"\nsleep 1\n' > "$hf/send.sh"
+  printf '. %q\nprintf "%%s" "$$" > %q\ncut_send "$1"\n' "$hooks/lib/cut.sh" "$hf/pid" > "$hf/run-term.sh"; }
+mkdir -p "$hf/tmp"
+TMPDIR="$hf/tmp" PLAYBOOK_CUT_CLOCK='echo 0' PLAYBOOK_CARRIER_TEXT_CMD="bash $hf/send.sh" bash "$hf/run-term.sh" "$hf/cuts.jsonl"; rc=$?
+expect 'cut short by TERM: the report ends with 143 and no temp file stays' '143 0' "$rc $(find "$hf/tmp" -type f | grep -c .)"
+
 # --- the channel: slow sends end at 8 s, each one taken is written at once, the rest waits ---
 sl="$fix/cut-slowsend"; mkdir -p "$sl"
 for k in 1 2 3 4 5; do printf '{"v":1,"session":"slow","boundaryUuid":"b%s","notChecked":[],"sent":false}\n' "$k"; done > "$sl/cuts.jsonl"

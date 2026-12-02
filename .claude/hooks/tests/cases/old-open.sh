@@ -24,13 +24,13 @@ spec() { # title, kind, then key=text pairs -> a spec file's path on stdout
     --args "$@" > "$f"
   printf '%s' "$f"
 }
-cut() { # session, source, spec, held file ('' none), olds... -> the view
+make_cut() { # session, source, spec, held file ('' none), olds... -> the view
   local v s="$1" src="$2" sp="$3" h="$4"; shift 4
   v="$(cutlist_reserve "$s")" && cutlist_build "$v" "$sp" "$s" "$src" "$h" 0 "$@" && printf '%s' "$v"
 }
 carry() { # session, view, times -> the view after that many empty saves
   local v="$2" i
-  for ((i = 0; i < $3; i++)); do v="$(cut "$1" save "$(spec empty message)" "" "$(side "$v")")"; done
+  for ((i = 0; i < $3; i++)); do v="$(make_cut "$1" save "$(spec empty message)" "" "$(side "$v")")"; done
   printf '%s' "$v"
 }
 state_of() { # view, key -> open, x or u
@@ -41,7 +41,7 @@ ev_states() { # session, key -> the states of its events, in order
 }
 
 echo "== stage d: an input open through three cuts is old open, without a duty =="
-v="$(cut A save "$(spec one message 'A:m1=Bitte die Liste pruefen und melden.')" "")"
+v="$(make_cut A save "$(spec one message 'A:m1=Bitte die Liste pruefen und melden.')" "")"
 v="$(carry A "$v" 2)"
 expect "  after two carries the input is still open with a duty" "1 0" \
   "$(ticks_count A) $(ticks_count A old)"
@@ -56,11 +56,11 @@ v="$(carry A "$v" 1)"
 expect "  a further save does not age it again" "created old" "$(ev_states A A:m1)"
 
 echo "== stage d: an own sentence and a compaction are no stage =="
-v="$(cut B save "$(spec one promise 'B:p=Ich pruefe die Liste morgen.')" "")"
+v="$(make_cut B save "$(spec one promise 'B:p=Ich pruefe die Liste morgen.')" "")"
 v="$(carry B "$v" 3)"
 expect "  an own sentence is never old open" 0 "$(ticks_count B old)"
-v="$(cut C save "$(spec one human 'C:h=Mach das bitte heute noch fertig.')" "")"
-for i in 1 2 3; do v="$(cut C compact "$(spec empty message)" "" "$(side "$v")")"; done
+v="$(make_cut C save "$(spec one human 'C:h=Mach das bitte heute noch fertig.')" "")"
+for i in 1 2 3; do v="$(make_cut C compact "$(spec empty message)" "" "$(side "$v")")"; done
 expect "  a cut without a save ages nothing" "1 0" "$(ticks_count C) $(ticks_count C old)"
 v="$(carry C "$v" 1)"
 check_contains "  a sentence of the maintainer goes out once as a card (oldHuman)" "Mach das bitte heute noch fertig." \
@@ -68,11 +68,24 @@ check_contains "  a sentence of the maintainer goes out once as a card (oldHuman
 check_contains "  and the cut's balance names it" "Mach das bitte heute noch fertig." \
   "$(cutlist_balance "$v" | jq -r '.oldHuman[]?.sentence' | tr -d '\r')"
 
+echo "== a slash command alone is no sentence of the maintainer (ww3d/playbook#750) =="
+v="$(MSYS_NO_PATHCONV=1 make_cut SL save "$(MSYS_NO_PATHCONV=1 spec one human 'SL:c=/compact' 'SL:r=/dev-task "Auftrag lesen"' 'SL:h=Mach das bitte fertig.')" "")"
+expect "  /compact is closed by the tool at its first cut, the other two inputs stay open" "x open open" \
+  "$(state_of "$v" SL:c) $(state_of "$v" 'SL:r') $(state_of "$v" SL:h)"
+expect "  it counts as neither open nor old open: two with a duty" "2 0" "$(ticks_count SL) $(ticks_count SL old)"
+expect "  its event says closed" "created closed" "$(ev_states SL SL:c)"
+vm="$(MSYS_NO_PATHCONV=1 make_cut SM compact "$(MSYS_NO_PATHCONV=1 spec one human 'SM:c=/compact' 'SM:h=Mach das bitte fertig.')" "")"
+expect "  a cut that is no save closes it too, and only it" "x open" "$(state_of "$vm" SM:c) $(state_of "$vm" SM:h)"
+v="$(carry SL "$v" 3)"
+expect "  after three carries the two others are old open, /compact is not" "0 2" "$(ticks_count SL) $(ticks_count SL old)"
+expect "  no purple card names it, the sentences stay" "2 0" \
+  "$(jq '.oldHuman | length' "$(side "$v")" | tr -d '\r') $(jq '[.oldHuman[] | select(.sentence == "/compact")] | length' "$(side "$v")" | tr -d '\r')"
+
 echo "== stage a: a carrier holds a carried input, by its id or its whole text =="
-v="$(cut D save "$(spec one message 'D:i=Bitte den Export pruefen.' 'D:t=Bitte den Index neu bauen.')" "")"
+v="$(make_cut D save "$(spec one message 'D:i=Bitte den Export pruefen.' 'D:t=Bitte den Index neu bauen.')" "")"
 v="$(carry D "$v" 2)"
 printf '{"D:i":{"ref":"o/r#7","pair":"id"},"D:t":{"ref":"o/r#8","pair":"exact"}}' > "$c/held-d.json"
-v="$(cut D save "$(spec empty message)" "$c/held-d.json" "$(side "$v")")"
+v="$(make_cut D save "$(spec empty message)" "$c/held-d.json" "$(side "$v")")"
 expect "  both close before they age" "x x 0" "$(state_of "$v" D:i) $(state_of "$v" D:t) $(ticks_count D old)"
 expect "  the evidence names the pair" "id exact" \
   "$(jq -r '[.journal[] | select(.ref == "o/r#7" or .ref == "o/r#8") | .evidence.pair] | join(" ")' "$(side "$v")" | tr -d '\r')"
@@ -80,17 +93,25 @@ check_contains "  the event says closed with its carrier" '"state":"closed"' "$(
 
 echo "== stage b: an own later rc call settles a message =="
 msg='[rc ← from ctrl-a · msg_A1] Bitte die Zahlen nachreichen.'
-v="$(cut E save "$(spec one message "E:a=$msg" 'E:s=ctrl-b: Bitte Bescheid geben, wenn der Lauf gruen ist.' \
+v="$(make_cut E save "$(spec one message "E:a=$msg" 'E:s=ctrl-b: Bitte Bescheid geben, wenn der Lauf gruen ist.' \
   'E:n=[rc ← from ctrl-c · msg_C3] Wie weit ist der Bau?')" "")"
 jq '(.boxes[] | select(.key == "E:s")) .dlv = "dlv_S2"' "$(side "$v")" > "$c/e.json" && ticks_write "$(side "$v")" < "$c/e.json"
 v="$(carry E "$v" 2)"
 printf '{"answered":{"msg_A1":true},"sent":{"ctrl-b dlv_S2":true,"ctrl-c ok":true}}' > "$c/settle-e.json"
-v="$(cutlist_settle="$c/settle-e.json" cut E save "$(spec empty message)" "" "$(side "$v")")"
+v="$(cutlist_settle="$c/settle-e.json" make_cut E save "$(spec empty message)" "" "$(side "$v")")"
 expect "  rc answer with its message id settles it" x "$(state_of "$v" E:a)"
 expect "  rc send to the sender naming the delivery settles it" x "$(state_of "$v" E:s)"
 expect "  an answer that names no id settles nothing: old open" "open 1" "$(state_of "$v" E:n) $(ticks_count E old)"
 expect "  the journal says settled" "settled settled" \
   "$(jq -r '[.journal[] | select(.ref == "settled") | .evidence.kind] | join(" ")' "$(side "$v")" | tr -d '\r')"
+msg='[rc ← from ctrl-a · msg_A1] Bitte die Zahlen nachreichen.'
+vf="$(make_cut SF save "$(spec one message "SF:a=$msg")" "")"
+vf="$(carry SF "$vf" 2)"
+printf '{"answered":{"msg_A1":true},"sent":{}}' > "$c/settle-f.json"
+vf="$(cutlist_settle="$c/settle-f.json" make_cut SF compact "$(spec empty message)" "" "$(side "$vf")")"
+expect "  a cut that is no save leaves a due answered message open" "open" "$(state_of "$vf" SF:a)"
+vf="$(cutlist_settle="$c/settle-f.json" make_cut SF save "$(spec empty message)" "" "$(side "$vf")")"
+expect "  the cut that ages settles it" "x" "$(state_of "$vf" SF:a)"
 
 echo "== stage b: the own calls of a transcript =="
 tx="$c/settle.jsonl"
@@ -110,7 +131,7 @@ echo "== a backlog of 1,000 inputs works off in one save =="
 jq -n '{title: "many", gate: "view", sections: [{title: "History without a carrier", text: "x"}],
   boxes: [range(1; 1001) | {key: "F:k\(.)", title: "Alte Meldung Nummer \(.) ohne Antwort.", section: "History without a carrier",
     rule: "core", core: "Alte Meldung Nummer \(.) ohne Antwort.", kind: "message", at: "2026-11-25T11:00:00Z"}]}' > "$c/many.json"
-v="$(cut F save "$c/many.json" "")"
+v="$(make_cut F save "$c/many.json" "")"
 v="$(carry F "$v" 3)"
 expect "  all 1,000 are old open, none with a duty" "0 1000" "$(ticks_count F) $(ticks_count F old)"
 expect "  each one event old" 1000 "$(grep -c '"state":"old"' "$(cutlist_dir F)/events.jsonl")"
@@ -129,14 +150,14 @@ dups="$(jq -rn "$ticks_state_jq"' [range(0; 3000) | "S:L\(.) message: Text \(.)"
 expect "  3,000 keys, no id twice" 0 "$dups"
 
 echo "== an open events.jsonl a reader holds takes the next lines (Windows) =="
-v="$(cut G save "$(spec one message 'G:a=Bitte melden.')" "")"
+v="$(make_cut G save "$(spec one message 'G:a=Bitte melden.')" "")"
 exec 9< "$(cutlist_dir G)/events.jsonl"
 v="$(carry G "$v" 3)"; rc=$?
 exec 9<&-
 expect "  the save ends and writes its event" "0 created old" "$rc $(ev_states G G:a)"
 
 echo "== the handover receipt =="
-v="$(cut H save "$(spec one message 'H:a=Bitte melden.')" "")"
+v="$(make_cut H save "$(spec one message 'H:a=Bitte melden.')" "")"
 jq '.check = "ok" | .handedBytes = 4200 | .read = 12 | .captured = 12 | .oldestOpenAt = "2026-11-25T0900Z"' "$(side "$v")" \
   > "$c/h.json" && ticks_write "$(side "$v")" < "$c/h.json"
 expect "  one line: bytes of the limit, captured of read, balance, open, oldest" \
@@ -169,9 +190,9 @@ bash "$hooks/ticks.sh" sample --expired 0 --session S > /dev/null 2>&1; rc=$?
 expect "  a count of 0: exit 2" 2 "$rc"
 
 echo "== each failure is passed on =="
-v="$(cut J save "$(spec one message 'J:a=Bitte melden.')" "")"
+v="$(make_cut J save "$(spec one message 'J:a=Bitte melden.')" "")"
 e="$(cutlist_dir J)/events.jsonl"; rm -f "$e"; mkdir -p "$e"
-out="$(cut J save "$(spec one message 'J:b=Bitte auch das melden.')" "" "$(side "$v")" 2>&1)"; rc=$?
+out="$(make_cut J save "$(spec one message 'J:b=Bitte auch das melden.')" "" "$(side "$v")" 2>&1)"; rc=$?
 expect "  a save that cannot write the event log fails" 2 "$rc"
 check_contains "  and names the file" "events.jsonl" "$out"
 out="$(ticks_events_after "$(side "$v")" 0 2>&1)"; rc=$?

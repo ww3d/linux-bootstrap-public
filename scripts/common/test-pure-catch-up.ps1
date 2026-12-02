@@ -69,9 +69,8 @@
 
     All of them hold for a merge and for a rebase. The new base holds the old
     one: a rebase onto an older base takes nothing in and is no catch-up.
-    The proof replaces the review and keeps the old full run: the head owes
-    a format and a filtered run line, and the guard classes catch a semantic
-    conflict with the same diff
+    The proof replaces the review only: the new head owes its run line like any
+    other, and the guard classes catch a semantic conflict with the same diff
     (.agents/rules/pr.md, section "Test Runs").
 
     A commit the working copy does not hold gives "not pure" with the reason;

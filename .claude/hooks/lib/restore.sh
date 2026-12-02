@@ -94,16 +94,19 @@ restore_write() { # view, read file, session of the list, session of the history
   hb="$(restore_bytes "$rf.tmp")"; hs="$(sha256sum < "$rf.tmp" | cut -d ' ' -f 1)"
   [[ $hb =~ ^[0-9]+$ && $hs =~ ^[0-9a-f]{64}$ ]] || { rm -f "$rf.tmp"; echo "cannot measure $rf.tmp" >&2; return 2; }
   # The cut's line (session-state.sh report) takes these from the list (cutlist_balance).
+  # The check lines go by file: 20 keys of a long input pass a Windows command line (ww3d/playbook#750).
+  printf '%s' "$checks" > "$5/checks.txt" || { rm -f "$rf.tmp"; return 2; }
   ticks_lock "$side" || { rm -f "$rf.tmp"; return 2; }
-  jq --slurpfile s "$5/short.json" --slurpfile c "$5/rcheck.json" --arg checks "$checks" --argjson rb "$rb" \
+  # shellcheck disable=SC2094 # ticks_write replaces the file only after jq has read all of it
+  jq --slurpfile s "$5/short.json" --slurpfile c "$5/rcheck.json" --rawfile checks "$5/checks.txt" --argjson rb "$rb" \
     --argjson hb "${hb:-0}" --arg hs "$hs" '$s[0] as $s | $c[0] as $c
     | .check = (if $checks == "" then "ok" else ($checks | split("\n")) end) | .restoreBytes = $rb
     | .oldestOpenAt = $s.oldestOpenAt | .ownOpen = $s.ownOpen | .openOld = $s.openOld | .oldestOldAt = $s.oldestOldAt
-    | .handedBytes = $hb | .handedSha256 = $hs | .read = ($c.read // null) | .captured = ($c.captured // null)' "$side" \
+    | .handedBytes = $hb | .handedSha256 = $hs | .read = ($c.read // null) | .captured = ($c.captured // null)' < "$side" \
     | ticks_write "$side"; local rc=$?
   ticks_unlock; [ "$rc" -eq 0 ] || { rm -f "$rf.tmp"; return 2; }
   # The receipt line beside it, around the open count the hint adds: restore_receipt needs no process.
-  jq -nr --arg now "$(ticks_now)" --slurpfile s "$5/short.json" --slurpfile c "$5/rcheck.json" --arg checks "$checks" \
+  jq -nr --arg now "$(ticks_now)" --slurpfile s "$5/short.json" --slurpfile c "$5/rcheck.json" --rawfile checks "$5/checks.txt" \
     --argjson hb "${hb:-0}" "$restore_receipt_jq"'
     $s[0] as $s | $c[0] as $c | {check: (if $checks == "" then "ok" else ($checks | split("\n")) end), handedBytes: $hb,
       read: ($c.read // null), captured: ($c.captured // null), oldestOpenAt: $s.oldestOpenAt, openOld: $s.openOld,
@@ -128,7 +131,7 @@ restore_receipt_jq='
 restore_receipt() { # view ('' with a receipt file), open entries [, receipt.txt]
   local a="" b="" out
   if [ -n "${3:-}" ] && [ -s "$3" ]; then { IFS= read -r a; IFS= read -r b; } < "$3"
-  else out="$(jq -r --arg now "$(ticks_now)" "$restore_receipt_jq"' receipt' "$(ticks_side "$1")" 2>/dev/null)"
+  else out="$(jq -r --arg now "$(ticks_now)" "$restore_receipt_jq"' receipt' < "$(ticks_side "$1")" 2>/dev/null)"
     case "$out" in *$'\n'*) a="${out%%$'\n'*}"; b="${out#*$'\n'}" ;; esac; fi
   if [ -n "$a" ]; then printf '%s%s%s\n' "${a%$'\r'}" "$2" "${b%$'\r'}"
   else echo "Handover not checked: the list of this cut is not readable"; fi
@@ -141,9 +144,10 @@ restore_short() { # view, read file, session of the list, work folder
   # shellcheck disable=SC2154 # ticks_ledger_in is set by ticks_ledger_file (lib/ticks.sh)
   [ ${#ticks_ledger_in[@]} -ne 1 ] || printf '%s' "${ticks_ledger_in[0]}" > "$4/ledger.for"
   # shellcheck disable=SC2154 # ticks_state_jq is set by lib/ticks.sh
-  jq -n --rawfile view "$1" --slurpfile led "$4/ledger.json" --slurpfile c "$4/cand.jsonl" --arg title "${rs_title:-Restore}" \
+  # shellcheck disable=SC2094 # ticks_write replaces the file only after jq has read all of it
+  jq -nRs --slurpfile led "$4/ledger.json" --slurpfile c "$4/cand.jsonl" --arg title "${rs_title:-Restore}" \
     --arg v "$1" --arg all "$all" --arg exp "$exp" --argjson expired "${expired:-0}" --argjson skipped "${rs_skipped:-0}" \
-    "$ticks_state_jq$restore_short_jq" | tr -d '\r' | cut_mask
+    "input as \$view | $ticks_state_jq$restore_short_jq" < "$1" | tr -d '\r' | cut_mask
 }
 # The open entries of the session as ticks_count gives them, from the ledger restore_short left in the work folder
 # while the session's newest list is still the one it is of: ticks_count reads a list of megabytes once more.
@@ -158,21 +162,24 @@ restore_open_count() { # session, work folder
 # A box of the restore itself as an open box of the list, before every other: a break of the self-check (key
 # <session>:self-check) or the predecessor's lists not read (<session>:predecessor), one per key and list.
 restore_first_box() { # side list, session, kind, title
-  ticks_lock "$1" || return 2
-  jq --arg k "$2:$3" --arg kind "$3" --arg t "$4" '
+  # A title of long keys passes no command line.
+  local tf; tf="$(hook_mktemp rbox-title)" && printf '%s' "$4" > "$tf" || return 2
+  ticks_lock "$1" || { rm -f "$tf"; return 2; }
+  # shellcheck disable=SC2094 # ticks_write replaces the file only after jq has read all of it
+  jq --arg k "$2:$3" --arg kind "$3" --rawfile t "$tf" '
     if any(.boxes[]; .key == $k) then (.boxes[] | select(.key == $k)) |= (.title = $t | .core = $t)
     else .boxes = [{id: "K\((.boxes | map(.id | ltrimstr("K") | tonumber? // 0) | max // 0) + 1)", key: $k,
-      title: $t, rule: "core", core: $t, kind: $kind}] + .boxes | .openBefore = ((.openBefore // 0) + 1) end' "$1" \
+      title: $t, rule: "core", core: $t, kind: $kind}] + .boxes | .openBefore = ((.openBefore // 0) + 1) end' < "$1" \
     | ticks_write "$1"; local rc=$? d
   # A new box enters the event log as created (ww3d/playbook#750); a title changed on a known one is no transition.
   d="$(ticks_events_dir "$1")"
   # shellcheck disable=SC2154 # ticks_events_def is set by lib/ticks.sh
   if [ "$rc" -eq 0 ] && [ -n "$d" ] && ! grep -qsF "\"key\":\"$2:$3\"" "$d/events.jsonl"; then
     jq -c --arg k "$2:$3" --arg sess "${d##*/}" --arg cut "${TICKS_CUT_ID:-}" --arg list "$(basename "${1%.json}")" \
-      --arg now "$(ticks_now)" "$ticks_events_def"' .boxes[] | select(.key == $k) | ev(.; "created"; null; $now)' "$1" \
+      --arg now "$(ticks_now)" "$ticks_events_def"' .boxes[] | select(.key == $k) | ev(.; "created"; null; $now)' < "$1" \
       | tr -d '\r' >> "$d/events.jsonl" || { echo "cannot write $d/events.jsonl" >&2; rc=2; }
   fi
-  ticks_unlock; return "$rc"
+  rm -f "$tf"; ticks_unlock; return "$rc"
 }
 restore_check_box() { # side list, session, text of the breaks
   restore_first_box "$1" "$2" self-check "self-check: $(printf '%s' "$3" | tr '\n' ';' | sed 's/;$//; s/;/; /g')"

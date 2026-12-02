@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "36.2.0",
-  "playbookCommit": "1ec2aeffaac02459cf768922bfa54fc71511285f",
+  "playbookVersion": "38.2.0",
+  "playbookCommit": "1d2bbc35aae3efd1ba9395176af3ffb578864aa3",
   "stacks": [
     "other"
   ],
@@ -47,11 +47,11 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "bf2df8474e2f6a80eb9d5f616a7074ea345bb9da",
+      "blob": "8562fb180e38a81138ea4031ae9b23916a64138d",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "9eaf41782598db73b55e5e869e719bc42aa120fc",
+      "blob": "286e2ee30497aa6f3fc6b4520310c24a1e91788c",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
@@ -127,11 +127,23 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/cut.sh": {
-      "blob": "23e0875ec58198244d296eece84e2d50549f8869",
+      "blob": "52d9c2fbcce47d4078743678d6d608be4cf1b0d3",
+      "kind": "mirror"
+    },
+    ".claude/hooks/lib/cutchain.sh": {
+      "blob": "83fdd54cdad0b7f6b4ab3e0e0b36548d9fe54f58",
+      "kind": "mirror"
+    },
+    ".claude/hooks/lib/cutfold.sh": {
+      "blob": "413e229fd7b75ee80d5a97f374f61a608604077d",
       "kind": "mirror"
     },
     ".claude/hooks/lib/cutlist.sh": {
-      "blob": "76ff2d0c0d3198fd2150cebfd2822c384e2786af",
+      "blob": "1f5c20fb2728a58a18cb5d08491352b1843601c9",
+      "kind": "mirror"
+    },
+    ".claude/hooks/lib/cutpack.sh": {
+      "blob": "ca4758854fbd73100453407de8851b9dd7d001b7",
       "kind": "mirror"
     },
     ".claude/hooks/lib/grant-kill.sh": {
@@ -167,7 +179,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/restore.sh": {
-      "blob": "7f650948bf2daf9020e6f2ab6b568b627b4eaeb2",
+      "blob": "374bfa78fab8c8ce76ef09542cfeb01f5e4629f8",
       "kind": "mirror"
     },
     ".claude/hooks/lib/segments.awk": {
@@ -179,7 +191,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/state.sh": {
-      "blob": "03a7353d9821158ece16f22f581d6ab3aa130cb1",
+      "blob": "52e6f39097f97c52da3c34af3e6206726a3b6840",
       "kind": "mirror"
     },
     ".claude/hooks/lib/stdin.sh": {
@@ -187,7 +199,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/successor.sh": {
-      "blob": "f15d0594bad15fbc4369f362b8e53e8c4873be69",
+      "blob": "64aa533cd2ac0df0034d596dc961e2f4c3272fe8",
       "kind": "mirror"
     },
     ".claude/hooks/lib/tempdir.sh": {
@@ -195,7 +207,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/ticks.sh": {
-      "blob": "6c4d3e880b87b31adafb9edc4cda8180ab7a029a",
+      "blob": "1777057a5a1263731a98768d12bf19553daebc0b",
       "kind": "mirror"
     },
     ".claude/hooks/lib/tmp-guard.sh": {
@@ -227,7 +239,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/restore-compact-state.sh": {
-      "blob": "4b887d0473a2003b22effea16d9c2aa9ddd6751e",
+      "blob": "969193a8cfaa55258668d382203254128eee23c2",
       "kind": "mirror"
     },
     ".claude/hooks/save-compact-state.sh": {
@@ -235,7 +247,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/session-state.sh": {
-      "blob": "9132f3dfde5739d52f215c5fc3582d7c5962e97c",
+      "blob": "89cd56ccbbcff1292c059ed55b79a314a8a0958d",
       "kind": "mirror"
     },
     ".claude/hooks/tests/README.md": {
@@ -274,6 +286,18 @@
       "blob": "a81ee51e1a912118d9d924cb7d103d7d4817ac7d",
       "kind": "mirror"
     },
+    ".claude/hooks/tests/cases/bounded-lists-chain.sh": {
+      "blob": "fa65957270a4043a690f012140f3deaffc50d2c7",
+      "kind": "mirror"
+    },
+    ".claude/hooks/tests/cases/bounded-lists-pack.sh": {
+      "blob": "0e9755bc9486e59618d557d95424c93c137c318e",
+      "kind": "mirror"
+    },
+    ".claude/hooks/tests/cases/bounded-lists.sh": {
+      "blob": "0139d9dda1aa6b94b01e82a16b6b50f3c6697185",
+      "kind": "mirror"
+    },
     ".claude/hooks/tests/cases/compact-state-restore-carriers-saved.sh": {
       "blob": "2d42955674d9fbd954e06f5e5d0766c7cfeffc1b",
       "kind": "mirror"
@@ -307,19 +331,19 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/cut-at-once.sh": {
-      "blob": "85def7abb06c285ebe3b828ea3821da10c6fe3e4",
+      "blob": "a283df87a84d0b77be3896ab36bd6cd7b93b38e3",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/cut-list.sh": {
-      "blob": "0f86d7754ebf38e75f607bb1d27b46444cb3b9de",
+      "blob": "4b8806610b1f74a27eab6d52b3e0bf82f4e2e6b5",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/cut-repeat.sh": {
-      "blob": "b3ee8ed13cc230acb755b7112d7d7141de285487",
+      "blob": "abfed3dbf5285ac28011a92a2cbce0ec9dc1830d",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/cut-report.sh": {
-      "blob": "38d0f46a67b762ce3915a38f74abf894de389426",
+      "blob": "96cc1bd62498410f4a3ecb0c99ec38b80a0645f9",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-kill-background-run.sh": {
@@ -379,7 +403,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/leak-gates-takeover.sh": {
-      "blob": "7dca179df4613d709d23ec58f3f0701f934f5e62",
+      "blob": "30b89c482352087da90fc30ada29b4501c0dd934",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/leak-gates.sh": {
@@ -387,7 +411,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/old-open.sh": {
-      "blob": "0455f048dfe7d2d8c60ebd38ec9736acaa7ad3a9",
+      "blob": "ea7e5e5833abace67d49352c7f05b022cb4bf80a",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/pb-copy.sh": {
@@ -491,7 +515,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/save-restore-gaps-parts.sh": {
-      "blob": "41825accc4fa8e1bbf05474b376c5f26dbb2cb3e",
+      "blob": "749c7621154ac77d8cf23d79fb22a02fac05e6f5",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/save-restore-gaps.sh": {
@@ -523,7 +547,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/session-state-save.sh": {
-      "blob": "bf0956266b8475b687120d8b35cf2a0703db72a0",
+      "blob": "9ffa1a6bda305151777f7db360a1c9becc17610e",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/settings-and-rule-index.sh": {
@@ -567,7 +591,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/ticks-guard.sh": {
-      "blob": "8dcb6d94db285a561d12b9ededc77627019bdce2",
+      "blob": "65cc4a9a845a40a20f152183b9376b958db9351e",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/ticks-lists.sh": {
@@ -671,7 +695,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/run-tests.sh": {
-      "blob": "99dfddf613c42fba0fd9d517a11159b567b88223",
+      "blob": "e65a08e56fb3a42e537136c20f119b8e389db1ec",
       "kind": "mirror"
     },
     ".claude/hooks/tests/save-restore-gaps-setup.sh": {
@@ -695,7 +719,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/ticks.sh": {
-      "blob": "443d3283d4943bdb05970f9ead1ee2c4359159ba",
+      "blob": "77a8d6567c5db780da564260888d2c62134eaa21",
       "kind": "mirror"
     },
     ".claude/settings.json": {
@@ -703,7 +727,7 @@
       "kind": "generated"
     },
     ".claude/skills/ccweb-prompt/SKILL.md": {
-      "blob": "bc364306b5ee0315e06c424d3e4a0b1f66baf1d9",
+      "blob": "29248aed128eec2d16761adfd288f40eea28518f",
       "kind": "mirror"
     },
     ".claude/skills/ccweb-prompt/reference/decision-log.md": {
@@ -715,7 +739,7 @@
       "kind": "mirror"
     },
     ".claude/skills/ccweb-prompt/reference/spec.md": {
-      "blob": "29c135dcd098868f3dd662b0aec14d314e6e0b03",
+      "blob": "9b106d8e3c6ec95b3200553eb432a959ceb1547f",
       "kind": "mirror"
     },
     ".claude/skills/chat-handoff/SKILL.md": {
@@ -727,11 +751,11 @@
       "kind": "mirror"
     },
     ".claude/skills/controller-mode/SKILL.md": {
-      "blob": "87918159a0edcf4e6b5e9eaabadc822120ca50be",
+      "blob": "d2cb5ea3833073ba443ba160439ee781e4b2412b",
       "kind": "mirror"
     },
     ".claude/skills/dev-task/SKILL.md": {
-      "blob": "08cc377381be3291a3d2653af294088e594f5e43",
+      "blob": "95c1c0e55e2da2b842f2602f0d77c1cd54bbea4a",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/SKILL.md": {
@@ -779,7 +803,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "1ae629741752ee2ee50bb62e0e8b0890f4ffc12a",
+      "blob": "e218bea9b16de9b79f59c4864ac292e5906a3f7c",
       "kind": "mirror"
     },
     "scripts/common/check-claudemd-remains.ps1": {
@@ -907,7 +931,7 @@
       "kind": "mirror"
     },
     "scripts/common/split-test-run.ps1": {
-      "blob": "2b4866dc0eae2da0c89dcf68c4760bcf8c51761f",
+      "blob": "660c452eabb131eaa3630e28a86abcc66d407474",
       "kind": "mirror"
     },
     "scripts/common/sweep-carriers.ps1": {
@@ -923,7 +947,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "fda70583c92b677ba77352b8e909a8dbb4a5d5d8",
+      "blob": "f54ac4fa493d318c53b32986002f9b9e835cd4f6",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {
@@ -931,11 +955,11 @@
       "kind": "mirror"
     },
     "scripts/common/test-pr-form.ps1": {
-      "blob": "c0f60a097d09426cb4641f9ef8d87f4fecc522f5",
+      "blob": "9fc1232c96db211b3358ca4e604e0254096a8c12",
       "kind": "mirror"
     },
     "scripts/common/test-pure-catch-up.ps1": {
-      "blob": "3f6f4ec4f3cce0132f474e2eb9d12c37de94e5ae",
+      "blob": "ff4a985d9dc7f962ac503ee1aea95f019bb42a85",
       "kind": "mirror"
     },
     "scripts/common/test-question-markers.ps1": {

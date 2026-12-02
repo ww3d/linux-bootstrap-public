@@ -42,7 +42,7 @@ Vor den Bloecken: der Auftrag des Maintainers woertlich.
    - **Doku-Nachzug wird einzeln aufgezaehlt.** Verlangt die Spec, die Doku nachzuziehen, nennt sie
      jede Wahrheitsquelle **namentlich und je als eigenes `REQ-NN`** — `architecture.md`,
      `roadmap.md`, `backlog.md`, die betroffenen Nutzer-Docs.
-4. **Gates** — Akzeptanz als ausfuehrbare Commands und pruefbare Kriterien, passend zum vollen Lauf
+4. **Gates** — Akzeptanz als ausfuehrbare Commands und pruefbare Kriterien, passend zu den Laeufen
    aus `CLAUDE.md` (`.agents/rules/pr.md` § "Test Runs").
 
 ## Review-Modus waehlen

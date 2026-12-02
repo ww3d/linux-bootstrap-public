@@ -94,4 +94,19 @@ out="$(stop_out)"
 if has_text '1 offene Punkte in' "$out" && ! has_text 'Nach der Verdichtung ungelesen' "$out"; then
   ok "restore read: its open box still warns through the list" "list"; else bad "restore read: its open box still warns through the list" "$out" "list"; fi
 
+# --- the minimum file of a switch warns each turn until the full restore comes (ww3d/playbook#750) ---
+dn="$t/proj/.agent/state/ticks-t-succession.done"; mkdir -p "${dn%/*}"
+printf 'predecessor=p\nat=2026-12-01T00:00:00Z\nminimum=yes\n' > "$dn"
+out="$(stop_once)"; out2="$(stop_once)"
+if has_text 'Mindestdatei' "$out" && has_text 'ticks-t-restore.md' "$out" && has_text 'session-state.sh restore --succession' "$out"; then
+  ok "a .done with minimum=yes: one line with where, what is missing and the command" "warned"
+else bad "a .done with minimum=yes: one line with where, what is missing and the command" "$out" "warned"; fi
+if has_text 'Mindestdatei' "$out2"; then ok "  the next turn warns again with the same counts" "again"; else bad "  the next turn warns again with the same counts" "$out2" "again"; fi
+out3="$(jq -nc --arg p "$t/stop.jsonl" '{transcript_path: $p, stop_hook_active: true, session_id: "ticks-t", hook_event_name: "Stop"}' \
+  | CLAUDE_PROJECT_DIR="$t/proj" bash "$stop" 2>/dev/null)"
+if ! has_text 'Mindestdatei' "$out3"; then ok "  the second stop of a turn says nothing" "once"; else bad "  the second stop of a turn says nothing" "$out3" "once"; fi
+printf 'predecessor=p\nat=2026-12-01T00:10:00Z\n' > "$dn"
+out="$(stop_once)"
+if ! has_text 'Mindestdatei' "$out"; then ok "  a full restore rewrites the .done: no warning" "silent"; else bad "  a full restore rewrites the .done: no warning" "$out" "silent"; fi
+
 finish

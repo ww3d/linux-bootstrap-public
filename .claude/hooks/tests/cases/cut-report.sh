@@ -121,8 +121,8 @@ check_contains 'valve: the alarm names it' 'valve' "$(field "$l" '.alarm | tostr
 # --- the further channel: a failure keeps the line, the next report sends it again ---
 chan="$fix/cut-chan"; mkdir -p "$chan"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$chan/fail.sh"
-# shellcheck disable=SC2016  # $1 and $2 belong to the stub script, written literally
-printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "$1" "$2" >> "%s/got.txt"\necho cut6-receipt\n' "$chan" > "$chan/ok.sh"
+# shellcheck disable=SC2016  # $1 to $3 belong to the stub script, written literally
+printf '#!/usr/bin/env bash\nprintf "%%s %%s %%s\\n" "$1" "$2" "$(cat "$3")" >> "%s/got.txt"\necho cut6-receipt\n' "$chan" > "$chan/ok.sh"
 tx="$fix/cut6.jsonl"; fresh
 { human 'los'; } > "$tx"
 restore cut6 "$tx"
@@ -136,7 +136,7 @@ absent_file 'channel fails: the marker is dropped all the same' "$cs_gate/cut6-c
   bash "$ss" report --transcript "$tx" > /dev/null 2>&1)
 expect 'channel back: the line is sent true' true "$(field "$(cutline cut6)" '.sent')"
 g="$(cat "$chan/got.txt" 2>/dev/null)"
-check_contains 'channel back: the tool got report and the line' 'report {"v":1' "$g"
+check_contains 'channel back: the tool got report, the switch and the line in the file' 'report --file {"v":1' "$g"
 check_not_contains 'channel back: the line sent carries no sent field' '"sent"' "$g"
 expect 'channel back: every unsent line went, each once' "$(grep -c '"sent":true' "$cuts")" "$(grep -c '^report ' <<< "$g")"
 expect 'channel back: the receipt stands in the line' cut6-receipt "$(field "$(cutline cut6)" '.receipt')"
@@ -266,14 +266,14 @@ expect 'no jq, cuts.jsonl not writable: report ends with 2' 2 "$rc"
 present_file '  and keeps the marker' "$cs_gate/cut15-cut-pending"
 rm -f "$cs_gate/cut15-cut-pending"
 
-# --- the channel: each send under 10 s, the first failure ends the sending ---
+# --- the channel: each send under 10 s, a failure holds up none ---
 tl="$fix/cut-timeout"; mkdir -p "$tl"
 # shellcheck disable=SC2016 # the text of the stand-in script, expanded when it runs
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> %q\nexec %q "$@"\n' "$tl/log" "$(command -v timeout)" > "$tl/timeout"; chmod +x "$tl/timeout"
 grep -q -F '"sent":false' "$cuts" && [ "$(grep -c -F '"sent":false' "$cuts")" -ge 2 ]; expect 'channel: two unsent lines to begin with' 0 "$?"
 (cd "$proj" && TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" CLAUDE_CODE_SESSION_ID=cut15 PATH="$tl:$PATH" PLAYBOOK_CARRIER_TEXT_CMD="bash $chan/fail.sh" \
   bash "$ss" report --transcript "$fix/cut1.jsonl" > /dev/null 2>&1)
-expect 'channel: one try after a failure, under 10 s' '1 ok' "$(awk '{ n++; if ($1 >= 10) bad = 1 } END { print n + 0, (bad ? "over" : "ok") }' "$tl/log" 2>/dev/null)"
+expect 'channel: every unsent line is tried despite the failures, each under 10 s' "$(grep -c -F '"sent":false' "$cuts") ok" "$(awk '{ n++; if ($1 >= 10) bad = 1 } END { print n + 0, (bad ? "over" : "ok") }' "$tl/log" 2>/dev/null)"
 # A TERM while sending: the rewritten copy of the lines does not stay.
 (cd "$proj" && TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" CLAUDE_CODE_SESSION_ID=cut15 PLAYBOOK_CARRIER_TEXT_CMD="kill -TERM \$(cat $term/pid)" \
   bash -c 'printf "%s" "$$" > "$1"; exec bash "$2" report --transcript "$3"' _ "$term/pid" "$ss" "$fix/cut1.jsonl" > /dev/null 2>&1); rc=$?

@@ -39,14 +39,14 @@ mid="$(wc -c < "$(cs_rfile p3)" | tr -d ' ')"
 expect 'mid history: the read file has at most 10,000 bytes' yes "$([ "$mid" -le 10000 ] && echo yes || echo "$mid")"
 check_not_contains 'mid history: no part hint' 'in these parts' "$out"
 
-echo "== restore: the open boxes of the carriers against the state of their references (ww3d/playbook#672) =="
+echo "== a restore asks no forge for the stand of the references, it names the last save's check (ww3d/playbook#767) =="
 new_world
 fresh; { human 'Weiter.'; said 'Gut.'; } > "$g/r.jsonl"
 rst() { # session, transcript
   jq -n '{cursor: {line: 1, uuid: "x"}, checked: "2026-11-21T0900Z", checkedAt: "2026-11-21T09:00:00Z", carriers: ["o/r#1"]}' \
     > "$cs_proj/.agent/state/$1.json"
-  # The carrier text the last save read (ticks/<session>/carriers.txt): the restore reads the carriers from it, not
-  # from the forge (ww3d/playbook#750, decision 3); the state of their references it still asks the forge for.
+  # The carrier text the last save read (ticks/<session>/carriers.txt, the uncompressed form): the restore reads the
+  # carriers from it, not from the forge (ww3d/playbook#750, decision 3).
   mkdir -p "$cs_proj/.agent/state/ticks/$1"
   printf '# carriers.txt of the test stand-in\n# carriers: o/r#1\n# separator: @@carrier-test\n@@carrier-test o_r_1\to/r#1\n%s\n' \
     "$carrier_body" > "$cs_proj/.agent/state/ticks/$1/carriers.txt"
@@ -55,21 +55,8 @@ rst() { # session, transcript
 }
 changed() { cs_sect 'Carriers changed since checked' "$(cs_afile "$1")"; }
 PLAYBOOK_CARRIER_TEXT_CMD="bash $g/channel.sh" rst t1 "$g/r.jsonl"
-check_contains 'receipt: a box "offen" beside a merged pull request' '- [ ] stale: Draft -> o/r#3 offen, wartet auf Review — o/r#3 ist MERGED' "$(changed t1)"
-check_not_contains 'receipt: a matching state is no box' 'o/r#2 ist offen —' "$(changed t1)"
-printf 'graphql' > "$GH_DOUBLE_WORLD.down-path"; echo '{}' > "$g/channel.json"
-PLAYBOOK_CARRIER_TEXT_CMD="bash $g/channel.sh" rst t2 "$g/r.jsonl"
-check_contains 'receipt: the forge down is "not checked"' 'stale check: 3 not checked (' "$(changed t2)"
-check_not_contains 'receipt: the forge down gives no stale box' '- [ ] stale:' "$(changed t2)"
-# Boxes of a carrier body that cannot be read are said in the note, never an empty check (ww3d/playbook#764).
-rm -f "$GH_DOUBLE_WORLD.down-path"; mkdir -p "$g/jqbox"
-printf '#!/usr/bin/env bash\ncase "$*" in *"box: true"*) exit 3 ;; esac\nPATH="%s" exec jq "$@"\n' "$PATH" > "$g/jqbox/jq"
-chmod +x "$g/jqbox/jq"
-jq -n '{cursor: {line: 1, uuid: "x"}, checked: "2026-11-21T0900Z", checkedAt: "2026-11-21T09:00:00Z", carriers: ["o/r#1"]}' \
-  > "$cs_proj/.agent/state/t3.json"
-mkdir -p "$cs_proj/.agent/state/ticks/t3"; cp "$cs_proj/.agent/state/ticks/t1/carriers.txt" "$cs_proj/.agent/state/ticks/t3/"
-printf 'instructed=1\n' > "$cs_gate/t3-compact-rules"
-PLAYBOOK_CARRIER_TEXT_CMD="bash $g/channel.sh" cs_restore t3 "$g/r.jsonl" "$g/jqbox:$g/bin:$PATH" > /dev/null 2>&1
-check_contains 'receipt: a carrier body not read is said' 'stale check: not every carrier body or pair was read' "$(changed t3)"
+check_line 'restore: the stand was checked by the last save' 'stand checked at 2026-11-21T0900Z by the last save' "$(changed t1)"
+check_not_contains '  a box that contradicts its reference is no box of the restore' '- [ ] stale:' "$(changed t1)"
+expect '  and no state of a reference is asked' 0 "$(grep -c '^api graphql' "$GH_DOUBLE_WORLD.calls" 2>/dev/null || true)"
 
 finish

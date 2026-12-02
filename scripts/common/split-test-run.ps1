@@ -2,7 +2,7 @@
 
 <#
 .SYNOPSIS
-    Plan the full run before a merge or a build in parts that each fit the 3-minute run limit
+    Plan the full run before a build or a release in parts that each fit the 3-minute run limit
     (ww3d/playbook#632).
 
 .DESCRIPTION

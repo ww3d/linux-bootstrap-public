@@ -181,16 +181,27 @@ expect "the ledger file holds both keys, the folder is the one before" "2 $here"
 mkdir -p "$c/work-many"; cutlist_repair_all "$d/cut-200.json" "$L" "$c/work-many"; rc=$?
 expect "the repair reads the 199 lists before it" "0 2" "$rc $(jq length "$c/work-many/must-all.json" | tr -d '\r')"
 
-# --- over the path limit of a native jq the read fails loudly, naming the folder ---
-case "$(uname -s 2>/dev/null)" in
-  MINGW*|MSYS*|CYGWIN*)
-    n=$((252 - ${#b})); L2="$(xs "$n")"; d2="$(cutlist_dir "$L2")"; mkdir -p "$d2"
-    printf '%s\n' "$j" > "$d2/cut-1.json"; printf '%s\n' "$j" > "$d2/cut-2.json"
-    ticks_ledger_file "$c/led-long.json" "$L2" all 2> "$c/led-long.err"; rc=$?
-    expect "a list path of 263 characters: the read ends with an error" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
-    check_contains "the message names the folder of the lists" "ticks: jq could not read the lists in $d2 " "$(cat "$c/led-long.err")"
-    expect "the folder is the one before" "$here" "$PWD" ;;
-  *) printf '  skip %-52s %s\n' 'over the path limit of a native jq' 'not Windows: no limit of 260 characters' ;;
-esac
+# --- over the path limit of a native jq (260 characters, ww3d/playbook#765) every way of reading a list still works ---
+# jq opens no list by its path and does not start in the folder of one: the lists reach it on stdin. A session folder of
+# 270 characters, a cut, a second cut that carries the first one on, a closing, the count and the guard.
+n=$((270 - ${#b})); L2="$(xs "$n")"; d2="$(cutlist_dir "$L2")"
+# Boxes the guard counts.
+spech() { local f; f="$(spec "$@")"; jq '.boxes |= map(.kind = "human")' "$f" > "$f.h" && printf '%s' "$f.h"; }
+w1="$(make_cut "$L2" save "$(spech long "$L2:a" "$L2:b")")"; rc=$?
+expect "a cut in a folder of 270 characters is written (list path ${#d2}+)" "0 cut-1.md" "$rc ${w1##*/}"
+w2="$(make_cut "$L2" save "$(spech long2 "$L2:c")" "$(side "$w1")" 2> "$c/w2.err")"; rc=$?
+expect "the cut after it carries the open boxes on" "0 cut-2.md 3" \
+  "$rc ${w2##*/} $(jq '.boxes | length' < "$(side "$w2")" | tr -d '\r')"
+box="$(jq -r '.boxes[0].id' < "$(side "$w2")" | tr -d '\r')"
+expect "a box is closed in it" "0" "$(close "$box" abgelegt "Stand erledigt" --list "$w2")"
+expect "the count of open boxes reads the list" "2" "$(ticks_open_count "$(side "$w2")")"
+expect "the ledger over both lists holds the three keys" "3" "$(ticks_ledger "$L2" all 'length')"
+expect "the guard names the open boxes of the list" "2" "$(ticks_guard_lines "$w2" | grep -c .)"
+expect "the closing stands in the event log of the folder" "1" "$(grep -c '"state":"closed"' "$d2/events.jsonl")"
+expect "the second cut reads the link of the first: the chain holds, no jq error" "true none 0" \
+  "$(jq -r '"\(.sealed.chain != null) \(.chainBreak // "none")"' < "$(side "$w2")" | tr -d '\r') $(grep -c 'jq' "$c/w2.err")"
+state_restore_saved "$(side "$w2")" 2099-01-01T00:00:00Z; rc=$?
+expect "the save quits the restore boxes of the list" "0" "$rc"
+expect "the folder is the one before" "$here" "$PWD"
 
 finish

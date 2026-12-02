@@ -225,7 +225,7 @@ if [ -z "$note" ]; then
   checked=""; checked_at=""; carriers=()
   if [ -r "$hist_state" ]; then
     { IFS= read -r checked; IFS= read -r checked_at; } \
-      <<< "$(jq -r '(.checked // ""), (.checkedAt // "")' "$hist_state" 2>/dev/null | tr -d '\r')" || true
+      <<< "$(jq -r '(.checked // ""), (.checkedAt // "")' 2>/dev/null < "$hist_state" | tr -d '\r')" || true
     c_list="$(jq -r '.carriers[]? | select(test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$"))' \
       "$hist_state" 2>/dev/null | tr -d '\r')"
     [ -z "$c_list" ] || mapfile -t carriers <<< "$c_list"
@@ -285,7 +285,7 @@ fi
 rs_first=""; miss=()
 [ "$src" != compact ] || [ -n "$instructed" ] || miss+=("save-compact-state.sh did not finish: no instructed=1")
 check_line=""
-[ ! -r "$state_dir/$session.json" ] || check_line="$(jq -r '.checkLine // ""' "$state_dir/$session.json" 2>/dev/null | tr -d '\r')"
+[ ! -r "$state_dir/$session.json" ] || check_line="$(jq -r '.checkLine // ""' 2>/dev/null < "$state_dir/$session.json" | tr -d '\r')"
 check_line="${check_line%% · stale check:*}"
 if [ -n "$check_line" ] && [ -z "$note" ] && [ "$src" = compact ]; then
   low=$state_cursor_at; [ "$state_cb" -le "$low" ] || low=$state_cb

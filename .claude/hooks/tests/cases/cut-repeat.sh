@@ -80,4 +80,22 @@ expect "  the restore after a compaction writes its list" "0 2000" \
 present_file '  and the receipt for the hint beside it' "$r/match/receipt.txt"
 expect '  which gives the line of the list' "$(restore_receipt "$state_cut" 0)" "$(restore_receipt "" 0 "$r/match/receipt.txt")"
 
+
+echo "== the balance lines of 20 long keys do not pass the command line (ww3d/playbook#750) =="
+# 20 keys of 2,000 characters in the lines of the self-check: about 42,000 characters, more than the 32,767 of a Windows
+# command line, as the whole sentence of a long input makes a key (the old key form).
+long="$(printf 'k%.0s' $(seq 1 2000))"
+jq -n --arg k "$long" '{check: [range(20) | "balance: \($k)\(.) (human) did not end in cut-3 and is missing from cut-5"],
+  oldestOpenAt: null, ownOpen: 0, open: 20, openOld: 0, oldestOldAt: null, read: 20, captured: 20, restoreBytes: null}' > "$r/long-check.json"
+cut_save "$sid" "$d/cut-1.md" "$st/cuts.jsonl" "$p" "$r/long-check.json" > /dev/null 2>&1; rc=$?
+expect "the report of a save carries the check of 20 long keys" "0 20" "$rc $(tail -n 1 "$st/cuts.jsonl" | jq '.check | length' | tr -d '\r')"
+restore_check_box "$d/cut-1.json" "$sid" "$(jq -r '.check[]' "$r/long-check.json" | tr -d '\r')"; rc=$?
+expect "the restore box of the self-check holds all 20 lines" "0 20" \
+  "$rc $(jq '[.boxes[] | select(.key == "'"$sid"':self-check") | .core | split("; ") | length] | first' "$d/cut-1.json" | tr -d '\r')"
+state_self_check() { cat "$r/long-check.json"; } # the long check stands for the self-check of the restore
+mkdir -p "$r/rw"; printf '# Restore\n' > "$r/rw/in.md"
+restore_write "$d/cut-1.md" "$st/$sid-restore.md" "$sid" "$sid" "$r/rw" > /dev/null 2>&1; rc=$?
+expect "the restore writes its list and its receipt with the long check" "0 20" \
+  "$rc $(jq '.check | length' "$d/cut-1.json" | tr -d '\r')"
+
 finish

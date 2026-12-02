@@ -62,7 +62,7 @@ author, on drafts too.
 1. dev opens the PR as draft and pushes early.
 2. subscribe to the PR where `subscribe_pr_activity` exists — silently, never asking first; where it
    does not, the session's owner wakes it by restarting it with its skill line.
-3. draft → ready once the work is done and its first full run is green — no waiting for checks —,
+3. draft → ready once the work is done and its run at the head is green — no waiting for checks —,
    then set the reviewers (§ "Reviewer").
 4. reviewer reviews; not ok: dev sets the PR back to draft, fixes and returns to 3; the run that
    readies it again is the correction round's (§ "Test Runs").
@@ -85,12 +85,13 @@ author, on drafts too.
   the command per product in its `**Full run:**` field; the time budget holds per product.
 - **Simple things get no extra machinery:** a text change, a doc, a small UI or config change gets
   no test rig, no measurement rig and no second review wave.
-- **Two full runs per PR, both by the author** (a web dev's Windows run excepted): one before review, one at the end
-  state before the merge when code changed after it or `main` moved by code. Command, platforms,
-  guard classes and filtered run stand in the repo's `CLAUDE.md` § "Test Runs and Audit". Until the
+- **Before a merge the author runs the affected tests plus the guard classes at the merge head; the full run runs
+  nightly and before every build or release.** The operation starts the nightly full run, never a dev or review
+  session. A web dev's Windows run is the exception to "the author". Command,
+  platforms, guard classes and filtered run stand in the repo's `CLAUDE.md` § "Test Runs and Audit". Until the
   maintainer sets otherwise, `format` mode is only the link and terminology check: no format tool,
   no reformatting.
-- Every platform of the full run is run; one that could not run gets `Not run: <platform>, <reason>`
+- Every platform of the full run gets that run; one that could not run gets `Not run: <platform>, <reason>`
   under "How tested".
 - **A web session starts a run with `run_in_background`, does not rest and reads its log in foreground
   calls under 15 s until the run ends:** a container restart while it rests loses the run.
@@ -99,21 +100,15 @@ author, on drafts too.
   under "How tested"; no `Not run:` for it.
 - **Correction rounds** run the changed classes plus the guard classes plus a mutation probe — a
   fault put into the changed code on purpose, and a test that turns red on it.
-- **Exception:** after a green full run, commits that touch only files without code, only tests,
-  or both, or a rebase that leaves the code paths unchanged, get a green `format` line plus green
-  filtered tests of the affected classes, both naming the head. A fix to comments inside a code
-  file is code: filtered tests plus a new full run. **Pure catch-up:** when taking in `main` is
-  proven pure (`scripts/common/test-pure-catch-up.ps1`: the PR's own diff unchanged, a conflict only
-  in version, changelog and generated files), the old full run per platform stands; at the new head the
-  guard classes plus the filtered tests suffice. A
-  conflicted generated file is proven by its generator's check at the head, which the author runs.
+- **A new head owes a new run line,** a commit of review ledger files only excepted. A generated file that conflicted
+  while taking in `main` is proven by its generator's check at the head, which the author runs.
 - **No code in the diff** (the list: `scripts/common/test-merge-ready.ps1`, check 1): a `format`
-  run line naming the head, no full run.
+  run line naming the head, no test run.
 - **Run limit:** a test run ends 3:00 after its command starts, build included; the script
   `scripts/common/invoke-guarded-run.ps1` enforces it, not the session: it ends the run with every
   child process, names the running tests, exits 124. Exempt: a nightly, e2e or integration run
   (own `-Kind`, limit twice the longest of the last five green runs) and, until a repo splits it, the
-  one full run before a merge or build; split, it runs in parts of at most 150 s, each a run of its own.
+  one full run before a build or release; split, it runs in parts of at most 150 s, each a run of its own.
   The hang guard (`hangTimeoutSec`, test-limits config: 3 x the slowest test, 30 to 150 s) ends a
   hanging test on .NET, nextest, Jest, Vitest; Pester names the running piece.
 - **Time budget:** full run < 3 min, fast set < 45 s, unit tests < 30 s are targets, no red test.
@@ -132,8 +127,8 @@ author, on drafts too.
 ## CI Counts as Dead Org-Wide
 
 Until the org CI runs in production, CI is dead in every repo, a self-hosted runner included: no
-waiting for checks. Test everything locally and run the repo's CI scripts yourself (build, test, a
-consolidated check script where one exists) with the result under "How tested".
+waiting for checks. Everything runs locally: the tests as § "Test Runs" asks, and the repo's other CI scripts
+yourself (build, a consolidated check script where one exists), with the result under "How tested".
 
 ## Round Ledger
 

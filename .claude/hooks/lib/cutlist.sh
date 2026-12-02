@@ -2,7 +2,8 @@
 # shellcheck disable=SC2154 # ticks_state_jq and ticks_ledger_def come from lib/ticks.sh, which sources this file
 # Sourced by lib/ticks.sh, never run: the list of each cut (ww3d/playbook#727).
 # Every cut - a save, the restore after a compaction, restore --from - writes its own list
-# <project>/.agent/state/ticks/<session>/cut-<n>.md with its side list; no run overwrites or deletes an earlier one.
+# <project>/.agent/state/ticks/<session>/cut-<n>.md with its side list; a list is never overwritten.
+# Cold lists go into the fold state and then into a packed archive (lib/cutfold.sh, lib/cutpack.sh).
 # A new list begins with every box of the session's last list that did not end (open or "[u]"), under the same key,
 # after restore --from also with those of the predecessor's last list. A box ended with evidence, read or set aside
 # (abgelegt) stands in no later list. The side list of a cut adds: cut, holder (the session), source (save, compact,
@@ -32,8 +33,14 @@ cutlist_latest_set() { # folder -> global cutlist_latest_out, without a subshell
 # A new number: its side list is made empty at once (noclobber), so no other run takes it. The view on stdout.
 cutlist_reserve() { # session
   local d; d="$(cutlist_dir "$1")"; mkdir -p "$d" || return 2
-  local f n=1
+  local f n=1 r
   for f in "$d"/cut-*.json; do cutlist_num "$f" && [ "$cutlist_num" -ge "$n" ] && n=$((10#$cutlist_num + 1)); done
+  # A number a packed archive spans is never given again: the fold state counts it as folded (lib/cutfold.sh).
+  for f in "$d"/archive-*.tar.xz; do
+    [ -e "$f" ] || continue
+    r="${f##*/archive-}"; r="${r%.tar.xz}"; r="${r#*-}"
+    [[ $r =~ ^[0-9]+$ ]] && [ "$((10#$r))" -ge "$n" ] && n=$((10#$r + 1))
+  done
   until (set -C; : > "$d/cut-$n.json") 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 1000000 ] || return 2; done
   printf '%s/cut-%s.md' "$d" "$n"
 }
@@ -84,16 +91,17 @@ cutlist_build() { # view, builder spec file, session, source, held file, unexami
   local view="$1" spec="$2" s="$3" src="$4" held="$5" un="$6" side d; shift 6
   side="$(ticks_side "$view")"; d="$(hook_mktemp -d cutlist)" || return 2
   local olds=() o; for o in "$@"; do [ -n "$o" ] && [ -s "$o" ] && ticks_holds .boxes "$o" && olds+=("$o"); done
-  { if [ ${#olds[@]} -gt 0 ]; then jq -s . "${olds[@]}"; else echo '[]'; fi; } > "$d/olds.json" || { rm -rf "$d"; return 2; }
+  { if [ ${#olds[@]} -gt 0 ]; then cat -- "${olds[@]}" | jq -s .; else echo '[]'; fi; } > "$d/olds.json" || { rm -rf "$d"; return 2; }
   # One jq gives the three parts, each on a line; a jq per part read the whole carry once more.
   jq -c --slurpfile olds "$d/olds.json" --argjson n "$(cutlist_n "$view")" --arg s "$s" --arg src "$src" \
-    "$ticks_state_jq"' $olds[0] as $olds | '"$cutlist_carry_jq" "$spec" > "$d/carry.jsonl" || { rm -rf "$d"; return 2; }
+    "$ticks_state_jq"' $olds[0] as $olds | '"$cutlist_carry_jq" < "$spec" > "$d/carry.jsonl" || { rm -rf "$d"; return 2; }
   if ! { sed -n 1p "$d/carry.jsonl" > "$d/spec.json" && sed -n 2p "$d/carry.jsonl" > "$d/old.json" \
     && sed -n 3p "$d/carry.jsonl" > "$d/must.json"; }; then
     rm -rf "$d"; return 2
   fi
   ticks_open "$view" "$d/spec.json" "$d/old.json" || { rm -rf "$d"; return 2; }
   [ -s "${held:-}" ] || held="$d/none.json"; [ -s "$held" ] || echo '{}' > "$held"
+  cutfold_mismatch=""
   # The steps run in one jq and the list is written once at their end: each jq reads a list of megabytes anew, each
   # write renders its view anew (ww3d/playbook#750). The second repair runs only where the session has older lists.
   local rc all=false
@@ -111,18 +119,19 @@ cutlist_build() { # view, builder spec file, session, source, held file, unexami
   local from foreign=() o ev ef; from="$(ticks_journal_max "$side")"; ev="${side%/*}/events.jsonl"
   ef=false; [ -e "$ev" ] || ef=true
   for o in ${olds[@]+"${olds[@]}"}; do [ "${o%/*}" = "${side%/*}" ] || foreign+=("$o"); done
-  if [ ${#foreign[@]} -gt 0 ]; then jq -n "$ticks_state_jq"' reduce (inputs | .boxes[].key | ckey) as $k ({}; .[$k] = true)' \
-    "${foreign[@]}" > "$d/foreign.json"; else echo '{}' > "$d/foreign.json"; fi || { rm -rf "$d"; return 2; }
+  if [ ${#foreign[@]} -gt 0 ]; then cat -- "${foreign[@]}" | jq -n "$ticks_state_jq"' reduce (inputs | .boxes[].key | ckey) as $k ({}; .[$k] = true)' \
+    > "$d/foreign.json"; else echo '{}' > "$d/foreign.json"; fi || { rm -rf "$d"; return 2; }
   local fins="$cutlist_steps_jq $ticks_events_def $cutlist_events_jq"
   local evargs=(--argjson from "${from:-0}" --slurpfile fk "$d/foreign.json" --argjson first "$ef" --arg sess "$s"
     --arg cut "${TICKS_CUT_ID:-}" --arg list "$(basename "$view" .md)")
   jq -c --slurpfile must "$d/must.json" --slurpfile olds "$d/olds.json" --slurpfile mall "$d/must-all.json" \
     --slurpfile oall "$d/olds-all.json" --argjson all "$all" --slurpfile h "$held" --arg now "$(ticks_now)" \
     --argjson fin "$fin" --argjson u "${un:-0}" --slurpfile k "$keys" --argjson wk "$withkeys" --slurpfile st "$st" \
-    "${evargs[@]}" "$fins"'
+    "${evargs[@]}" --arg mm "$cutfold_mismatch" "$fins"'
+      if $mm != "" then .foldMismatch = $mm else . end |
       repair($must[0]; $olds[0]) | if $all then repair($mall[0]; $oall[0]) else . end | close_held($h[0]; $now)
-      | if $fin then opened($u) | if $wk then .keys = $k[0] else . end | finish($from; $fk[0]; $first)
-        else settle($st[0]; $now) | age($now) end' "$side" > "$d/w.jsonl" || { rm -rf "$d"; return 2; }
+      | if $fin then opened($u) | if $wk then .keys = $k[0] else . end | settle($st[0]; $now; false) | finish($from; $fk[0]; $first)
+        else settle($st[0]; $now; true) | age($now) end' < "$side" > "$d/w.jsonl" || { rm -rf "$d"; return 2; }
   if [ "$fin" = false ]; then
     { cutlist_expire "$d/w.jsonl" "$d/expired.add" "$d" > "$d/w4.json" \
       && jq -c --argjson u "${un:-0}" --slurpfile k "$keys" --argjson wk "$withkeys" --arg now "$(ticks_now)" \
@@ -130,7 +139,14 @@ cutlist_build() { # view, builder spec file, session, source, held file, unexami
         "$d/w4.json" > "$d/w.jsonl"; } || { rm -rf "$d"; return 2; }
   fi
   { head -n 1 "$d/w.jsonl" > "$d/w.json" && tail -n +2 "$d/w.jsonl" | tr -d '\r' > "$d/events.add"; } || { rm -rf "$d"; return 2; }
-  ticks_write "$side" < "$d/w.json" || { rm -rf "$d"; return 2; }
+  # The link of this cut over its closed keys, against the newest list before it in this folder (lib/cutchain.sh).
+  local prior=""
+  for o in ${olds[@]+"${olds[@]}"}; do [ "${o%/*}" != "${side%/*}" ] || prior="$o"; done
+  cutchain_seal "$s" "$d/w.json" "$(cutlist_n "$view")" "$d" "$prior" || { rm -rf "$d"; return 2; }
+  # shellcheck disable=SC2016 # jq text, not shell
+  ticks_write "$side" --slurpfile sl "$d/seal.json" --rawfile br "$d/seal.break" \
+    '.sealed = $sl[0] | if $br != "" then .chainBreak = $br else . end' < "$d/w.json" || { rm -rf "$d"; return 2; }
+  cutchain_commit "${side%/*}" "$d" || { rm -rf "$d"; return 2; }
   # The expired sentences reach expired.md only with the list that closes them: a failed write appends nothing.
   # One that cannot be appended is said and fails the save: the journal holds them as expired already
   # (ww3d/playbook#764). The same for the events of the list.
@@ -138,21 +154,21 @@ cutlist_build() { # view, builder spec file, session, source, held file, unexami
     || { echo "cannot write ${side%/*}/expired.md" >&2; rm -rf "$d"; return 2; }
   [ ! -s "$d/events.add" ] || cat "$d/events.add" >> "$ev" 2>/dev/null \
     || { echo "cannot write $ev" >&2; rm -rf "$d"; return 2; }
-  rm -rf "$d"
-  ticks_register "$view" || return 2
+  ticks_register "$view" || { rm -rf "$d"; return 2; }
   # The earlier lists of this folder: its newest is read once for all of them.
   local newest=""
   for o in ${olds[@]+"${olds[@]}"}; do
     [ "${o%/*}" = "${side%/*}" ] || continue
     [ -n "$newest" ] || { cutlist_latest_set "${side%/*}"; newest="$cutlist_latest_out"; }
-    ticks_register "${o%.json}.md" "$newest" || return 2
+    ticks_register "${o%.json}.md" "$newest" || { rm -rf "$d"; return 2; }
   done
+  # The fold state moves on only once the new list stands (ww3d/playbook#767).
+  cutfold_commit "$s" "$d" || { rm -rf "$d"; return 2; }
+  rm -rf "$d"
 }
 
-# Every key that must stand in the list (the boxes of the lists before it that did not end) and does not: the box
-# comes from the list before, counted in repaired.
-# The steps of cutlist_build after ticks_open as jq functions on the list, so one jq runs them all: repair as above,
-# close_held and opened as below.
+# The steps of cutlist_build after ticks_open as jq functions on the list, so one jq runs them all: repair (a key the
+# lists before it left open and this list lacks comes back, counted in repaired), close_held and opened as below.
 # shellcheck disable=SC2016 # jq text, not shell
 cutlist_steps_jq="$ticks_state_jq"'
   def repair($must; $olds):
@@ -180,6 +196,9 @@ cutlist_steps_jq="$ticks_state_jq"'
   def due: input and (.hops // 0) >= 3 and .old == null;
   def open_ids: with_state | reduce (.boxes[] | select(.state == "open")) as $b ({}; .[$b.id] = true);
   def said: .core // .title // "";
+  # A slash command alone (/compact) is no sentence of the maintainer: the tool closes it at the first
+  # cut, so it is neither open nor old open and no purple card (ww3d/playbook#750).
+  def slash_only: ((.kind // "") | test("^(human|open-question)$")) and (said | test("^\\s*/[^\\s/]+\\s*$"));
   def msg_id: said | ((capture("\\[rc . from [^\\]]*?(?<m>msg_[0-9A-Za-z]+)") // capture("rc answer (?<m>msg_[0-9A-Za-z]+)")) | .m) // null;
   # The sender from the header of rc, else from the "<sender>: " a message starts with; a delivery number there is none.
   def sender: said as $t | (($t | capture("\\[rc . from (?<f>[^\\]·\\s]+)"))
@@ -187,14 +206,16 @@ cutlist_steps_jq="$ticks_state_jq"'
   def system_msg: said | test("^rc(-control)?: |\\[rc . from rc(-control)?[ \\]]")
       and test("context passed the compaction mark|Lauf-Wache|unread post for you");
   # $st: {answered: {msg_id: true}, sent: {"<receiver> <id>": true}} of the own calls (state_settle_calls).
-  def settle_why($st): if .kind != "message" then null
+  def settle_why($st): if slash_only then "Slash-Befehl, kein Satz des Menschen"
+    elif .kind != "message" then null
     elif system_msg then "feste Meldung von rc"
     else msg_id as $m | sender as $f
       | if $m != null and $st.answered[$m] == true then "rc answer \($m)"
         else ([.dlv, $m | select(. != null and $f != null) | select($st.sent["\($f) \(.)"] == true)] | first) as $id
           | if $id != null then "rc send oder report an \($f) nennt \($id)" else null end end end;
-  def settle($st; $now): open_ids as $open | (.journal | map(.seq) | max // 0) as $q
-    | .journal += ([.boxes[] | select($open[.id] and due) | {id, why: settle_why($st)} | select(.why != null)]
+  # $due false (the closing cut) settles only a slash command; a due message waits for the cut that ages.
+  def settle($st; $now; $due): open_ids as $open | (.journal | map(.seq) | max // 0) as $q
+    | .journal += ([.boxes[] | select($open[.id] and (($due and due) or slash_only)) | {id, why: settle_why($st)} | select(.why != null)]
         | to_entries | map({seq: ($q + .key + 1), box: .value.id, how: "done", by: "tool", at: $now, ref: "settled",
             text: "quittiert: \(.value.why)", evidence: {ok: true, kind: "settled", ref: .value.why, at: $now}}));
   # Each sentence of the maintainer among them goes once as a purple card (oldHuman in the cut line).
@@ -218,7 +239,7 @@ cutlist_events_jq='
      (.boxes[] | select(.aging == true) | ev(.; "old"; null; $now))] as $ev
     | (.boxes |= map(del(.aging, .backfill))), $ev[];'
 cutlist_repair() { # side list, keys file (JSON array), olds file (JSON array of side lists) -> the list on stdout
-  jq --slurpfile must "$2" --slurpfile olds "$3" "$cutlist_steps_jq"' repair($must[0]; $olds[0])' "$1"
+  jq --slurpfile must "$2" --slurpfile olds "$3" "$cutlist_steps_jq"' repair($must[0]; $olds[0])' < "$1"
 }
 
 # Every key that did not end in the newest list it stands in, over all earlier lists of the session, stands in the new
@@ -227,27 +248,24 @@ cutlist_repair() { # side list, keys file (JSON array), olds file (JSON array of
 # of the ledger, then one list of the box of each key from the newest list where it did not end, all open, then the
 # ledger of these lists, which the self-check of the cut continues with its own list (state_self_check). In packets
 # (ticks_jq_fold) the state {led, ob} goes from one to the next; the final filter writes the three lines.
+# The final filter on the state of the fold: the keys that did not end, one list of their boxes, the ledger.
 # shellcheck disable=SC2016 # jq text, not shell
-cutlist_repair_all_jq="$ticks_ledger_def"'
-  reduce inputs as $l ({led: ($start.led // {}), ck: {}, ob: ($start.ob // {})}; ($dir + input_filename) as $f
-    | ($l | with_state) as $s | ledger_add($l; $s; $f) | .ck as $ck
-    | .ob += (reduce ($s.boxes[] | select(.state != "x")) as $b ({}; ({ck: $ck} | ck($b.key)) as $k
-        | if .[$k] == null then .[$k] = $b else . end)))
-  | {led: ledger_done, ob}'
-# shellcheck disable=SC2016 # jq text, not shell
-cutlist_repair_all_out='.led as $led
+cutlist_repair_all_out="$ticks_ledger_def"'ledger_done as $led
   | [$led | to_entries[] | select(.value.state != "x") | .key], [{boxes: [.ob[]], journal: []}], (select($keep) | $led)'
 # The keys into <work folder>/must-all.json and the boxes into olds-all.json, for cutlist_repair; with a keep folder the
-# ledger into ledger-olds.json there, the side list it leaves out in ledger-olds.for. Exit 1 where the session has no
-# list but this one, 2 on a read error.
+# ledger into ledger-olds.json there, the side list it leaves out in ledger-olds.for. The fold starts from the state of
+# the cold lists (lib/cutfold.sh); the new state stands in the work folder until cutfold_commit. Exit 1 where the
+# session has no list but this one, 2 on a read error.
 cutlist_repair_all() { # side list, session, work folder [, keep folder]
-  local lists=() keep=false found
-  found="$(ticks_session_lists "$2" | grep -vxF -- "$1")" || true
-  [ -z "$found" ] || mapfile -t lists <<< "$found"
-  [ ${#lists[@]} -gt 0 ] || return 1
+  local keep=false rc=0
   [ -z "${4:-}" ] || keep=true
-  ticks_jq_fold lists "$cutlist_repair_all_jq" "$cutlist_repair_all_out" -nc --argjson keep "$keep" > "$3/all.jsonl" \
-    && head -n 1 "$3/all.jsonl" > "$3/must-all.json" && sed -n 2p "$3/all.jsonl" > "$3/olds-all.json" || return 2
+  cutfold_prepare "$2" "$1" "$3" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  if [ ${#cutfold_hot[@]} -gt 0 ]; then
+    ticks_fold_start="$cutfold_seed" ticks_jq_fold cutfold_hot "$cutfold_step_jq" "$cutlist_repair_all_out" \
+      -nc --argjson keep "$keep" > "$3/all.jsonl" || return 2
+  else jq -c --argjson keep "$keep" "$cutlist_repair_all_out" "$cutfold_seed" > "$3/all.jsonl" || return 2; fi
+  head -n 1 "$3/all.jsonl" > "$3/must-all.json" && sed -n 2p "$3/all.jsonl" > "$3/olds-all.json" || return 2
   [ -z "${4:-}" ] || { tail -n +3 "$3/all.jsonl" > "$4/ledger-olds.json" && printf '%s' "$1" > "$4/ledger-olds.for"; } || return 2
 }
 
@@ -258,12 +276,12 @@ cutlist_repair_all() { # side list, session, work folder [, keep folder]
 cutlist_expire() { # side list, file of the new expired lines, work folder -> the list on stdout
   local new="$3/expire.json"
   # Through a file: a few thousand texts outgrow the Windows command line.
-  jq -c "$ticks_state_jq"' with_state | [.boxes[] | select(.state == "open" and own and (.hops // 0) >= 3)]' "$1" > "$new" \
+  jq -c "$ticks_state_jq"' with_state | [.boxes[] | select(.state == "open" and own and (.hops // 0) >= 3)]' < "$1" > "$new" \
     && jq -r '.[] | "- \(.key) \(.at // "-") \(.kind): \((.core // .title) | gsub("[\r\n]+"; " "))"' "$new" | tr -d '\r' > "$2" \
     && jq --slurpfile x "$new" --arg now "$(ticks_now)" '$x[0] as $x | (.journal | map(.seq) | max // 0) as $q
       | .journal += [$x | to_entries[] | {seq: ($q + .key + 1), box: .value.id, how: "expired", by: "tool", at: $now,
           reason: "drei Schnitte offen", text: "verfallen: drei Schnitte offen, in expired.md"}]
-      | .expired = ($x | length)' "$1"
+      | .expired = ($x | length)' < "$1"
 }
 
 # The balance of a cut for its report: what its list held at its start, how each box stands now, the own sentences that
@@ -271,8 +289,9 @@ cutlist_expire() { # side list, file of the new expired lines, work folder -> th
 # its restore wrote into the list (check, restoreBytes, oldestOpenAt, ownOpen, openOld, oldestOldAt and the receipt:
 # handedBytes, handedSha256, read, captured).
 cutlist_balance() { # view -> JSON on stdout
-  local side; side="$(ticks_side "$1")"
-  jq -c "$ticks_state_jq"' . as $l | with_state | . as $s
+  local side d bytes="{}"; side="$(ticks_side "$1")"; d="$(ticks_events_dir "$side")"
+  [ -z "$d" ] || bytes="$(cutchain_bytes "${d##*/}")"
+  jq -c --argjson bytes "$bytes" "$ticks_state_jq"' . as $l | with_state | . as $s
     | def how($b): ([$l.journal[] | select(.box == $b.id)] | last | .how) // null;
       ([.boxes[] | select(.state == "x" and how(.) != "released")] | length) as $done
     | ([.boxes[] | select(.state == "x" and how(.) == "released")]) as $rel
@@ -284,9 +303,11 @@ cutlist_balance() { # view -> JSON on stdout
          | {key, sentence: ((.core // .title) | .[0:400]), answer: ((.answer // "") | .[0:400]), reason: (($e.reason // "") | .[0:400])}]}
     + (if $l | has("keys") then {keys: $l.keys} else {} end)
     + (if ($l.oldHuman // []) != [] then {oldHuman: $l.oldHuman} else {} end)
+    + (if $l.sealed != null then {closed: $l.sealed} else {} end)
+    + (if $l.foldMismatch != null then {foldMismatch: $l.foldMismatch} else {} end) + $bytes
     # The self-check of a restore (lib/restore.sh) stands in its list; a save adds its own to the line.
     + ($l | with_entries(select(.key | IN("check", "restoreBytes", "oldestOpenAt", "ownOpen", "openOld", "oldestOldAt",
-        "handedBytes", "handedSha256", "read", "captured"))))' "$side"
+        "handedBytes", "handedSha256", "read", "captured"))))' < "$side"
 }
 
 # The guard at the turn end, for a list of the session that holds: a hold without a new journal entry since the
@@ -303,9 +324,9 @@ cutlist_hold() { # view
         | .journal += [$ids | to_entries[] | {seq: ($seq + .key + 1), box: .value, how: "unchecked", by: "tool", at: $now,
             reason: "weitergereicht vom Werkzeug nach 3 Halten", text: "ungeprueft: weitergereicht vom Werkzeug nach 3 Halten"}]
         | .byTool = ((.byTool // 0) + ($ids | length)) | .holds = 0 | .holdSeq = (.journal | map(.seq) | max // 0) | .released = true
-      else del(.released) end' "$side" > "$side.hold" 2>/dev/null || { rm -f "$side.hold"; ticks_unlock; return 2; }
-  local r; r="$(jq -r '.released // false' "$side.hold" | tr -d '\r')"
-  if ! jq 'del(.released)' "$side.hold" | ticks_write "$side"; then rm -f "$side.hold"; ticks_unlock; return 2; fi
+      else del(.released) end' 2>/dev/null < "$side" > "$side.hold" || { rm -f "$side.hold"; ticks_unlock; return 2; }
+  local r; r="$(jq -r '.released // false' < "$side.hold" | tr -d '\r')"
+  if ! jq 'del(.released)' < "$side.hold" | ticks_write "$side"; then rm -f "$side.hold"; ticks_unlock; return 2; fi
   rm -f "$side.hold"; ticks_unlock; ticks_register "$1"
   # A release sets boxes to "[u]": each goes to the event log; one not appended is said, the release stands.
   [ "$r" != true ] || ticks_events_after "$side" "${q:-0}" || true
@@ -317,6 +338,33 @@ cutlist_read_file() { # view, read file
   { head -n 1 "$1"; printf '\nList of this cut: %s - close its boxes there; this file is not updated.\n' "$1"
     tail -n +2 "$1"; } > "$2.tmp" && mv -f "$2.tmp" "$2"
 }
+# An older list is never written: close and check go to the newest list of its folder (ww3d/playbook#767). Globals out:
+# cutlist_to (view) and cutlist_to_id (the box there under the same key). Exit 3 where the box is not open there any
+# more, 1 where the old list is packed and its box cannot be named.
+# shellcheck disable=SC2034 # cutlist_to and cutlist_to_id are read by ticks.sh
+cutlist_redirect() { # view (absolute), box id ('' for a check)
+  local v="$1" id="$2" newest old from new="" key=""
+  cutlist_to="$v"; cutlist_to_id="$id"
+  [[ $v == */ticks/*/cut-*.md ]] || return 0
+  cutlist_latest_set "${v%/*}"; newest="$cutlist_latest_out"
+  cutlist_num "$v" || return 0; old="$((10#$cutlist_num))"; from="cut-$old"
+  [ -n "$newest" ] && cutlist_num "$newest" && [ "$((10#$cutlist_num))" -gt "$old" ] || return 0
+  cutlist_to="$newest"
+  if [ -z "$id" ]; then echo "$from -> cut-$((10#$cutlist_num))"; return 0; fi
+  local to="cut-$((10#$cutlist_num))"
+  if [ ! -s "${v%.md}.json" ]; then
+    cutfold_archived "${v%/*}" "$old" || { cutlist_to="$v"; return 0; }
+    echo "$from is packed: close the box by its id in $newest" >&2; return 1
+  fi
+  key="$(jq -r --arg id "$id" "$ticks_state_jq"' with_state | .boxes[] | select(.id == $id) | .key | ckey' < "${v%.md}.json" \
+    | tr -d '\r')" || return 2
+  [ -n "$key" ] || { cutlist_to="$v"; return 0; }
+  new="$(jq -r --arg k "$key" "$ticks_state_jq"' with_state | first(.boxes[] | select((.key | ckey) == $k and .state != "x")) | .id' \
+    < "${newest%.md}.json" | tr -d '\r')" || return 2
+  [ -n "$new" ] || { echo "$id in $from is not open in $to any more, nothing written"; return 3; }
+  cutlist_to_id="$new"; echo "$id in $from -> $new in $to"
+}
+
 # The list a read file names, nothing where it names none.
 cutlist_of() { # read file
   local l; l="$(grep -m 1 '^List of this cut: ' "$1" 2>/dev/null | tr -d '\r')" || return 0
@@ -331,8 +379,8 @@ cutlist_carried() { # side lists before the cut ('' ones are skipped)
   [ ${#olds[@]} -gt 0 ] || return 0
   # A changed carrier, a missing instruction and an incomplete restore are no sentence a carrier holds; their key
   # returns with a fresh box.
-  jq -nc "$ticks_state_jq"' [inputs | with_state | .boxes[]
+  cat -- "${olds[@]}" | jq -nc "$ticks_state_jq"' [inputs | with_state | .boxes[]
       | select(.state != "x" and .kind != "changed" and .kind != "instruction" and .kind != "restore-incomplete")]
     | unique_by(.key)[]
-    | {key, art: (.kind // "carried"), text: (.core // .title), ids: [(.key | sid), (.dlv // empty)]}' "${olds[@]}" | tr -d '\r'
+    | {key, art: (.kind // "carried"), text: (.core // .title), ids: [(.key | sid), (.dlv // empty)]}' | tr -d '\r'
 }

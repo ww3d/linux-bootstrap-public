@@ -167,6 +167,13 @@ check_not_contains 'summary: a work list written by hand is not read' 'yyyyyyyyy
 # Every balanced save writes the state file, open boxes or not; ss11 never saved.
 check_contains 'summary: without a save it says so' 'keine Sicherung' "$out"
 
+# A save names the leftovers it swept in the line of its cut (ww3d/playbook#767).
+tx12="$fix/ss12.jsonl"; human 'Bitte pruefe den Lauf.' > "$tx12"
+mkdir -p "$proj/.agent/state/ticks/ss12"; touch -d '2000-01-01' "$proj/.agent/state/ticks/ss12/y.tmp"
+SS_SESSION=ss12 save --transcript "$tx12"
+expect 'sweep: the line of the cut in cuts.jsonl counts the swept leftovers' 1 \
+  "$(jq -s 'map(select(.session == "ss12")) | last.swept' "$proj/.agent/state/cuts.jsonl" | tr -d '\r')"
+
 out="$(sc ss2 "$tx2")"
 check_contains 'summary: it names the next save call with transcript and session id' \
   "session-state.sh save --transcript '$tx2' --session ss2" "$out"

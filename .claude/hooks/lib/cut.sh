@@ -3,7 +3,7 @@
 # Sourced by session-state.sh, never run: the report after each cut (ww3d/playbook#487, decision log
 # docs/decisions/2026-11-12T2316Z-playbook-487-meldung-decisions.md, decisions 24-30). One JSON line per compaction
 # of the main thread with what only the session's hooks know - saved before, boxes at the restore, lock denials,
-# seconds and tokens until free - to <project>/.agent/state/cuts.jsonl and to PLAYBOOK_CARRIER_TEXT_CMD report.
+# seconds and tokens until free - to <project>/.agent/state/cuts.jsonl and to PLAYBOOK_CARRIER_TEXT_CMD report --file.
 # It never blocks: `alarm` is a field and nothing else.
 #
 # The marker <gate>/<session>-cut-pending (restore-compact-state.sh) holds "key=value" lines: cut, at, from (the
@@ -195,7 +195,7 @@ cut_boxes() { # restore file -> JSON on stdout
         def sec($t): [.boxes[] | select(.section == $t)] as $bs
         | {open: ([$bs[] | select(.state != "x")] | length), carried: ([$bs[] | select(.state == "x" and how(.) == "done")] | length),
            struck: ([$bs[] | select(.state == "x" and how(.) != "done")] | length)};
-      {history: sec("History without a carrier"), changed: sec("Carriers changed since checked")}' "$(ticks_side "$l")" | tr -d '\r'
+      {history: sec("History without a carrier"), changed: sec("Carriers changed since checked")}' < "$(ticks_side "$l")" | tr -d '\r'
     return
   fi
   awk '{ sub(/\r$/, "") }
@@ -285,42 +285,67 @@ cut_clock() {
   printf '%s\n' "$t"
 }
 
-# Sends every local line with sent false to the further channel and marks the ones it took, each with the receipt
-# the channel printed; the receiver tells a
-# repeat by session + boundaryUuid. After each send it took, the file is read again and only that line is marked;
-# each send has at most 3 s, and
-# no send starts or runs past 8 s after the report began, inside its 10 s; the first failed send ends the sending
-# for this run, the rest waits for the next.
+# Sends every local line with sent false to the further channel, as a file (`report --file <path>`): a line of a long
+# history outgrows the command line Windows takes (ww3d/playbook#750). It marks the lines the channel took, each with
+# the receipt it printed; the receiver tells a repeat by session + boundaryUuid. A line it did not take stays sent
+# false with sendError and sendTries, and the lines tried least go first: one it refuses holds up none. After each send
+# the file is read again and only that line is changed; each send has at most 3 s, and no send starts or runs past 8 s
+# after the report began, inside its 10 s.
 cut_send() { # cuts file
   [ -n "${PLAYBOOK_CARRIER_TEXT_CMD:-}" ] && [ -r "$1" ] || return 0
   grep -q -F '"sent":false' "$1" 2>/dev/null || return 0
-  local tmp="$1.tmp.$$" out q i j left receipt rc lines=() fresh=()
+  local tmp="$1.tmp.$$" file q i left receipt rc out why lines=()
   mapfile -t lines < "$1"; lines=("${lines[@]%$'\r'}")
-  printf -v q '%q' "$tmp"
-  # shellcheck disable=SC2064 # the path expands now, quoted by %q: the local is gone when an EXIT trap runs
+  file="$(hook_mktemp cut-send)" || return 0
+  printf -v q '%q %q %q' "$tmp" "$file" "$file.err"
+  # shellcheck disable=SC2064 # the paths expand now, quoted by %q: the locals are gone when an EXIT trap runs
   { trap "rm -f -- $q" EXIT; trap "rm -f -- $q; exit 143" TERM INT; }
-  for i in "${!lines[@]}"; do
-    [[ ${lines[i]} == *'"sent":false'* ]] || continue
+  for i in $(cut_send_order "${lines[@]}"); do
     left=$(( 80 - $(cut_clock) )); [ "$left" -gt 0 ] || break; [ "$left" -le 30 ] || left=30
-    out="$(jq -c 'del(.sent) | .notChecked -= ["channel"]' <<< "${lines[i]}" | tr -d '\r')"
-    [ -n "$out" ] || break
+    out="$(jq -c 'del(.sent, .sendError, .sendTries) | .notChecked -= ["channel"]' <<< "${lines[i]}" | tr -d '\r')"
+    [ -n "$out" ] || continue
+    printf '%s\n' "$out" > "$file" || break
     # Taken only with a receipt (ww3d/playbook#727, question 1855): exit 0, or 12 (queued at the receiver), and
     # exactly one line that is not empty on stdout.
     # shellcheck disable=SC2016 # $@ belongs to the inner bash
-    receipt="$(timeout "$((left / 10)).$((left % 10))" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ report "$out" 2>/dev/null)"
+    receipt="$(timeout "$((left / 10)).$((left % 10))" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ report --file "$file" 2>"$file.err")"
     rc=$?
-    { [ "$rc" -eq 0 ] || [ "$rc" -eq 12 ]; } || break
     receipt="$(printf '%s\n' "$receipt" | tr -d '\r' | grep -v '^[[:space:]]*$')"
-    if ! { [ -n "$receipt" ] && [ "$(printf '%s\n' "$receipt" | wc -l)" -eq 1 ]; }; then break; fi
-    out="$(jq -c --arg r "$receipt" '. + {sent: true, receipt: $r}' <<< "$out" | tr -d '\r')"
-    # The file as it stands now, with what another report appended meanwhile; only the sent line changes.
-    mapfile -t fresh < "$1"; fresh=("${fresh[@]%$'\r'}")
-    for j in "${!fresh[@]}"; do [ "${fresh[j]}" != "${lines[i]}" ] || { fresh[j]="$out"; break; }; done
-    if ! printf '%s\n' "${fresh[@]}" > "$tmp" || ! mv -f "$tmp" "$1" 2>/dev/null; then
-      rm -f "$tmp"; break
+    why=""
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 12 ]; then
+      # A send the end of the report cut short says nothing about its line.
+      [ "$rc" -ne 124 ] || [ "$left" -eq 30 ] || break
+      why="exit $rc: $(grep -m 1 -v '^[[:space:]]*$' "$file.err" | tr -d '\r' | cut_mask)"
+    elif [ -z "$receipt" ] || [[ $receipt == *$'\n'* ]]; then
+      why="exit $rc without a receipt of exactly one line"
     fi
+    if [ -z "$why" ]; then
+      out="$(jq -c --arg r "$receipt" '. + {sent: true, receipt: $r}' <<< "$out" | tr -d '\r')"
+    else
+      out="$(jq -c --arg why "${why:0:200}" '.sendError = $why | .sendTries += 1' <<< "${lines[i]}" | tr -d '\r')"
+    fi
+    { [ -n "$out" ] && cut_replace_line "$1" "${lines[i]}" "$out" "$tmp"; } || break
   done
+  rm -f -- "$tmp" "$file" "$file.err"
   trap - EXIT TERM INT
+}
+# The indexes of the unsent lines in the order of sending: by sendTries, then as they stand.
+cut_send_order() { # lines...
+  local l i=0 n
+  for l in "$@"; do
+    if [[ $l == *'"sent":false'* ]]; then
+      n=0; [[ $l =~ \"sendTries\":([0-9]+) ]] && n="${BASH_REMATCH[1]}"
+      printf '%s %s\n' "$n" "$i"
+    fi
+    i=$((i + 1))
+  done | sort -n -k 1,1 -k 2,2 | cut -d ' ' -f 2
+}
+# The file as it stands now, with what another report appended meanwhile; only the one line changes.
+cut_replace_line() { # cuts file, old line, new line, temp file beside it
+  local j fresh=()
+  mapfile -t fresh < "$1"; fresh=("${fresh[@]%$'\r'}")
+  for j in "${!fresh[@]}"; do [ "${fresh[j]}" != "$2" ] || { fresh[j]="$3"; break; }; done
+  printf '%s\n' "${fresh[@]}" > "$4" && mv -f "$4" "$1" 2>/dev/null
 }
 
 cut_pending() { [ -f "$1" ] && [ "$(cut_marker_get "$1" restore)" = pending ]; } # marker -> its restore did not finish
@@ -407,15 +432,17 @@ cut_jsonfile() { # JSON -> path of a temp file holding it, on stdout
 # The report of a save (question 1916 a): the cut's list and its balance, at the time of the save; the fields of its
 # self-check (ww3d/playbook#750, decision 5: check, oldestOpenAt, ownOpen) come as a JSON file.
 cut_save() { # session, list (view), cuts file, project root [, self-check fields file]
-  local bal bf line ex='{}'; bal="$(cutlist_balance "$2")" || return 2
-  [ ! -s "${5:-}" ] || ex="$(tr -d '\r' < "$5")"
+  local bal bf line ef; bal="$(cutlist_balance "$2")" || return 2
+  # The self-check fields go by file: their keys pass no Windows command line (ww3d/playbook#750).
+  ef="$(hook_mktemp cut-ex)" || return 2
+  if [ -s "${5:-}" ]; then tr -d '\r' < "$5" > "$ef"; else echo '{}' > "$ef"; fi
   cut_facts "$4" "$1"; cut_now
   bf="$(cut_jsonfile "$bal")" || return 2
   line="$(jq -n -c --arg now "$cut_ts" --arg ver "${cut_version:-}" --arg repo "${cut_repo:-}" --arg s "$1" \
-    --arg kind "${cut_kind:-unknown}" --arg place "${cut_place:-local}" --slurpfile balf "$bf" --argjson ex "$ex" '$balf[0] as $bal | '"$cut_v2_jq"'
+    --arg kind "${cut_kind:-unknown}" --arg place "${cut_place:-local}" --slurpfile balf "$bf" --slurpfile exf "$ef" '$balf[0] as $bal | $exf[0] as $ex | '"$cut_v2_jq"'
     {at: $now, playbookVersion: (if $ver == "" then null else $ver end), repo: (if $repo == "" then null else $repo end),
      session: $s, kind: $kind, place: $place, cut: "save", hook: "ran", done: true, alarm: [], notChecked: []} | cut_v2($bal) + $ex' | tr -d '\r')"
-  rm -f "$bf"
+  rm -f "$bf" "$ef"
   cut_append_one "$3" "$line" || return 2
   # The send budget counts from here: the save ran before it.
   cut_t0="${EPOCHREALTIME/[.,]/}"; cut_send "$3"
@@ -462,7 +489,7 @@ cut_report() { # mode (done|undone|scan), transcript, session, state file, cuts 
   fi
   cut_index "$tx"; n=${#cut_bl[@]}
   [ ! -r "$state" ] || { IFS= read -r u; IFS= read -r c; IFS= read -r ca; } \
-    <<< "$(jq -r '(.lastCutUuid // ""), (.cursor.line // "" | tostring), (.checkedAt // "")' "$state" 2>/dev/null | tr -d '\r')" || true
+    <<< "$(jq -r '(.lastCutUuid // ""), (.cursor.line // "" | tostring), (.checkedAt // "")' 2>/dev/null < "$state" | tr -d '\r')" || true
   # Silent cuts: after the last reported boundary, else after the cursor, else from the first.
   s=-1
   if [ -n "$u" ]; then for k in "${!cut_bu[@]}"; do [ "${cut_bu[$k]}" != "$u" ] || s=$((k + 1)); done; fi
@@ -480,7 +507,7 @@ cut_report() { # mode (done|undone|scan), transcript, session, state file, cuts 
     b="$(cut_marker_get "$marker" from)"; [[ $b =~ ^[0-9]+$ ]] || b=0; b=$((b > 20 ? b - 19 : 1))
     local mat; mat="$(cut_marker_get "$marker" at)"; mat="${mat:0:19}"
     # The boundary the line of this cut holds already is its own, reported or not.
-    [ -z "$cid" ] || [ ! -r "$cuts" ] || pu="$(jq -r --arg id "$cid" 'select(.cutId == $id) | .boundaryUuid // empty' "$cuts" 2>/dev/null | tr -d '\r' | tail -n 1)"
+    [ -z "$cid" ] || [ ! -r "$cuts" ] || pu="$(jq -r --arg id "$cid" 'select(.cutId == $id) | .boundaryUuid // empty' 2>/dev/null < "$cuts" | tr -d '\r' | tail -n 1)"
     for k in "${!cut_bl[@]}"; do
       if { [ "$k" -ge "$reported" ] || [ "${cut_bu[$k]}" = "$pu" ]; } && [ "${cut_bl[$k]}" -ge "$b" ] && { [ -z "$mat" ] || [[ ! ${cut_bt[$k]:0:19} < $mat ]]; }; then mi=$k; break; fi
     done
@@ -500,7 +527,8 @@ cut_report() { # mode (done|undone|scan), transcript, session, state file, cuts 
       cut_append_one "$cuts" "$(cut_unreadable "$session" "$d" "$inc" \
         | jq -c --argjson ids "$ids" --slurpfile bal "$bfb" '.alarm -= ["transcript-unreadable"] | .notChecked = ["boundary"]
           | . + $ids + ($bal[0] // {} | with_entries(select(.key | IN("check", "restoreBytes", "oldestOpenAt", "ownOpen", "expired", "openOld",
-            "oldestOldAt", "oldHuman", "handedBytes", "handedSha256", "read", "captured"))))' \
+            "oldestOldAt", "oldHuman", "handedBytes", "handedSha256", "read", "captured", "closed", "foldMismatch", "stateBytes",
+            "packedLists"))))' \
         | tr -d '\r')"; arc=$?
       rm -f "$bfb"; [ "$arc" -eq 0 ] || return 2
     fi

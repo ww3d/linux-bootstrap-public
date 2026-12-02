@@ -2,9 +2,9 @@
 name: dev-task
 description: 'Dev-Session: /dev-task [repo]#[N] arbeitet die Spec der Design-Runde auf ihrem Branch ab und oeffnet den Draft-PR; /dev-task "[auftrag]" pusht sofort Branch und Draft-PR mit dem Auftrag woertlich. Triggert bei "/dev-task", "dev-task", "setz issue #N um", "arbeite die spec ab". Nur fuer GitHub-Repos.'
 metadata:
-  version: "2.11.1"
+  version: "2.12.0"
   source: ww3d/playbook
-  checksum: "sha256:8b3539921d8436700c318b4507dd5ad738a0c3767f89e0925a1762bc7cec8b6f"
+  checksum: "sha256:12783f74067db5d3bed57625e334910a8d2846896bf4d0fb216c21a6ae5d0edb"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -74,7 +74,7 @@ Weg B braucht einen Checkout: den leeren Start-Commit kann nur `git` pushen.
 
 **Das Ende ist der PR und seine Abgabe**: zuerst ein Durchgang allein ueber den ganzen Diff, jedes
 REQ per `git grep` am Head belegt — gesucht wird der Code, den es verlangt, nicht seine Nummer; dann
-der volle Lauf, Push, `pwsh scripts/common/test-pr-form.ps1 -Repo <owner/repo> -Pr <n>` gruen
+die betroffenen Tests plus Waechterklassen am Head (`.agents/rules/pr.md` § "Test Runs"), Push, `pwsh scripts/common/test-pr-form.ps1 -Repo <owner/repo> -Pr <n>` gruen
 (Verzicht nur mit `-Waive "<Grund>"` und der Zeile `Form check waived: <Grund>` unter `## Design`
 des Tracking Issues), Draft → ready, Reviewer setzen (`gh api
 repos/<owner>/<repo>/pulls/<n>/requested_reviewers -f "reviewers[]=<konto>"` je Konto), Laufzeilen

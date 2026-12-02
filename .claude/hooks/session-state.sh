@@ -41,14 +41,17 @@
 #   ticks/<session>/unexamined.json  transcript and line, the end of the reading whose unexamined sentences a
 #                      report counted; written by every save, also one that breaks its self-check
 #   ticks/<session>/restored.json    the same for the predecessor's transcript, written by a successor's restore
-#   cuts.jsonl         one JSON line per cut (v 1), sent true once PLAYBOOK_CARRIER_TEXT_CMD report took it; a line
-#                      with sent false goes again at the next report
+#   cuts.jsonl         one JSON line per cut (v 1), sent true once PLAYBOOK_CARRIER_TEXT_CMD report --file <path> (the
+#                      line in a temp file) took it; a line with sent false (sendError, sendTries) goes again at the
+#                      next report
 #
 # report: the marker <gate>/<session>-cut-pending of restore-compact-state.sh as a line (done true, freeAt now),
 # then each main-thread boundary since the last reported one without a line (hook none), then the channel. save
 # does the same as its first step, a standing marker as done false. Nothing of it ever blocks.
-#   ticks/<session>/carriers.txt  the carrier text this save read, a stamp and the carrier list in its head; the
+#   ticks/<session>/carriers.txt.gz  the carrier text this save read, a stamp and the carrier list in its head; the
 #                      restore matches against it alone, without the forge (ww3d/playbook#750, decision 3)
+#   The channel is asked "text --since <UTC>" from the second save on. Only a save packs cold lists
+#   (ticks/<session>/archive-<from>-<to>.tar.xz) and sweeps temp leftovers (ww3d/playbook#767).
 # Exit: save - 0 coverage and balance hold, open entries or not (cursor and check line written, the check line
 # printed; ww3d/playbook#750, decision 9), 4 the self-check broke ("self-check: <what>", no cursor), 2 a read
 # error (transcript, carrier, jq or gh missing) or a usage error; the output names what was missing.
@@ -239,7 +242,7 @@ work="$(hook_mktemp -d session-state)" || { echo "no temp folder" >&2; exit 2; }
 trap 'rm -rf "$work"' EXIT
 unexamined_mark="$(state_unexamined_mark "$state_dir" "$session")"
 state_extract "$state_tx" "$state_start" "$(state_unexamined_from "$unexamined_mark" "$state_tx")" > "$work/cand.jsonl" || { echo "transcript not parsed: $state_tx" >&2; exit 2; }
-state_haystack "$work" "${carriers[@]}" || exit 2
+STATE_SINCE="$(CLAUDE_PROJECT_DIR="$root" state_since "$session" "$state_file")" state_haystack "$work" "${carriers[@]}" || exit 2
 # The text this save read, for the restore without the forge (ww3d/playbook#750, decision 3).
 state_carriers_save "$work" "$state_dir/ticks/$session/carriers.txt" ${carriers[@]+"${carriers[@]}"} || echo "carriers.txt not written"
 [ ${#carriers[@]} -gt 0 ] || echo "no --carrier: only the further channel is the haystack"
@@ -278,8 +281,12 @@ CLAUDE_PROJECT_DIR="$root" cutlist_settle="$work/settle.json" state_worklist "$w
 # The self-check (ww3d/playbook#750, decision 5): coverage and balance; a break leaves the cursor where it was.
 CLAUDE_PROJECT_DIR="$root" state_self_check "$session" "$session" "$work/cand.jsonl" "$work/open.jsonl" "$work" > "$work/check.json" \
   || echo '{"check": ["not run (read error)"]}' > "$work/check.json"
+# Only a save packs cold lists and sweeps leftovers (ww3d/playbook#767), before the report counts the bytes.
+CLAUDE_PROJECT_DIR="$root" cutpack_save "$session" > "$work/swept.json" \
+  && jq -c --slurpfile sw "$work/swept.json" '. + $sw[0]' "$work/check.json" > "$work/check.swept" \
+  && mv -f "$work/check.swept" "$work/check.json" || echo "packing of the save: not counted"
 # The save is a cut too (question 1916 a): its report carries the balance of its list and the self-check.
-cut_save "$session" "$state_cut" "$state_dir/cuts.jsonl" "$root" "$work/check.json" || echo "report of the save: not written"
+CLAUDE_PROJECT_DIR="$root" cut_save "$session" "$state_cut" "$state_dir/cuts.jsonl" "$root" "$work/check.json" || echo "report of the save: not written"
 # A check that cannot be read is a break: the cursor stays (ww3d/playbook#764).
 breaks="$(jq -r '.check | if type == "array" then .[] else empty end' "$work/check.json" | tr -d '\r')" || breaks="check.json not read"
 [ -z "$breaks" ] || { printf 'self-check: %s\n' "$breaks"; exit 4; }
@@ -308,7 +315,7 @@ unchecked_note=""; [ "${state_unchecked:-0}" -eq 0 ] || unchecked_note="unchecke
 check_line="checked: $checked · cursor: $state_tx L$end_line $end_uuid${unchecked_note:+ · $unchecked_note}${stale_note:+ · $stale_note}"
 # The restore after the next compaction starts behind this cursor and asks the forge for what changed since
 # checkedAt at these carriers (restore-compact-state.sh). The report's lastCut fields stay.
-last_cut="$(jq -c '{lastCutUuid, lastCutLine} | with_entries(select(.value != null))' "$state_file" 2>/dev/null | tr -d '\r')" || last_cut=""
+last_cut="$(jq -c '{lastCutUuid, lastCutLine} | with_entries(select(.value != null))' 2>/dev/null < "$state_file" | tr -d '\r')" || last_cut=""
 [ -n "$last_cut" ] || last_cut='{}'
 # The size the save saw: remind-before-compact.sh asks for the next save only where the transcript grew past it.
 tx_bytes="$(($(wc -c < "$state_tx" 2>/dev/null || echo 0)))"
