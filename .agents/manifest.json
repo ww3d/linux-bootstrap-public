@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "38.2.0",
-  "playbookCommit": "1d2bbc35aae3efd1ba9395176af3ffb578864aa3",
+  "playbookVersion": "38.3.0",
+  "playbookCommit": "6f0867ff363ce2de92d59d9f47fbb117cd847ecc",
   "stacks": [
     "other"
   ],
@@ -47,7 +47,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "8562fb180e38a81138ea4031ae9b23916a64138d",
+      "blob": "ee2e79842907012225fcb4bb5aae165061183f29",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -91,19 +91,19 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/SHA256SUMS": {
-      "blob": "81d1b05c68bf7bbdaf6ddf51f73899ea833ab591",
+      "blob": "a593806c52258cea8f5ec4e5dd69a9f870a61420",
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "bd8bf882d06184bb54615a59477e3c5e35f522fc",
+      "blob": "27f9cd322bb9121054664da0e44ac2996f726886",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb-hook": {
-      "blob": "a4df2050a9dd0a0f4f089352e942a26d89682e20",
+      "blob": "93b7554d9f6bf39e44aee1b1bd4d8ac5179eccfb",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb-hook.exe": {
-      "blob": "56ad0a2d53ec7c57c5d76a000455b732165191ff",
+      "blob": "5f5d57c81de477f45ce3b1d669814cc6dc42d26a",
       "kind": "mirror"
     },
     ".claude/hooks/block-announce-end.sh": {
@@ -267,7 +267,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/budgets.tsv": {
-      "blob": "8d1a2a25c3cc500792d2cd3c5a0dfa6aa84001fd",
+      "blob": "fd5bfd2c694a3b09d2598322a34f49e68ce23b1c",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/.shellcheckrc": {
@@ -479,11 +479,11 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/require-rule-read-review-post-targets.sh": {
-      "blob": "a273893348330e971dd43228110dc810f4973e7c",
+      "blob": "e0744f2c95dae1bb38814ad5e5dc32f39707353c",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/require-rule-read-review-post.sh": {
-      "blob": "92811502a564ddeacfd0222cf049ed88694f5347",
+      "blob": "732bdb3890d980ead2bc494dff49f22727b42493",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/require-rule-read-review-rounds.sh": {
@@ -639,7 +639,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/hook-paths.sh": {
-      "blob": "f11a8e8a55eacda8fb7731bf01334f397acfeaab",
+      "blob": "b0c3eca07376d5e560c811ed62ae75bbdf5ee1ea",
       "kind": "mirror"
     },
     ".claude/hooks/tests/json.sh": {
@@ -667,7 +667,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/parity-record.sh": {
-      "blob": "2c8af2f42cd5579eab75a767ae06338a84a53162",
+      "blob": "2162a28288907baa9b2666398f6fcb7a4846462a",
       "kind": "mirror"
     },
     ".claude/hooks/tests/parity-replay.sh": {

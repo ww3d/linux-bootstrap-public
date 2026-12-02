@@ -46,6 +46,15 @@ hp_fixtures() { # work folder, project root -> files and the globals hp_gate, hp
   hp_event PreToolUse Bash '{"command":"git status --short","description":"Show working tree status"}' > "$work/pre-bash.json"
   hp_event PreToolUse PowerShell '{"command":"Get-ChildItem -Name","description":"List files"}' > "$work/pre-ps.json"
   hp_event PreToolUse Bash '{"command":"gh pr create --draft --title x --body y","description":"Open draft PR"}' > "$work/pre-gh.json"
+  # A review post at a head the session printed: its transcript holds the skill line for o/r#5.
+  local head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  { jq -cn '{type:"attachment",attachment:{hookEvent:"SessionStart",hookName:"SessionStart:startup"}}'
+    jq -cn --arg c "echo 'review-head | o/r#5 | $head'" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"h1",name:"Bash",input:{command:$c}}]}}'
+    jq -cn --arg l "review-head | o/r#5 | $head" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"h1",content:$l,is_error:false}]}}'
+  } > "$work/review-transcript.jsonl"
+  t="$(hp_native "$work/review-transcript.jsonl")"
+  hp_event PreToolUse Bash '{"command":"gh pr review 5 -R o/r --approve --body ok","description":"Approve"}' > "$work/pre-review.json"
+  t="$(hp_native "$tr_file")"
   hp_event PreToolUse Write "$(jq -cn --arg p "$hp_root/docs/x.md" '{file_path:$p, content:"# x\n"}')" > "$work/pre-write.json"
   hp_event PostToolUse Bash '{"command":"git status --short","description":"Show working tree status"}' > "$work/post-bash.json"
   hp_event PostToolUse Read "$(jq -cn --arg p "$hp_root/docs/x.md" '{file_path:$p}')" > "$work/post-read.json"
@@ -57,6 +66,11 @@ hp_fixtures() { # work folder, project root -> files and the globals hp_gate, hp
 # The state before a call; every setup starts from an empty gate folder.
 hp_fresh() { rm -rf "$hp_gate"; mkdir -p "$hp_gate/claude-rule-gate"; }
 hp_docs_read() { hp_fresh; : > "$hp_gate/claude-rule-gate/measure-734-read-main-docs"; }   # the rule of a Write read
+hp_review_ready() { # the rules and references of a review post read
+  hp_fresh
+  local name
+  for name in review evidence skill-pr-poll-review-gates skill-pr-poll-review-checks; do : > "$hp_gate/claude-rule-gate/measure-734-read-main-$name"; done
+}
 hp_remind_sent() { hp_fresh; : > "$hp_gate/claude-rule-gate/measure-734-remind-sent"; }     # the run already reported
 hp_remind_state() { # epoch of the last look -> the state of a dev run: the fields remind-before-compact.sh writes
   hp_fresh; printf '%s 840000 dev notice 0 0 %(%s)T\n' "$1" -1 > "$hp_gate/claude-rule-gate/measure-734-remind-state"
@@ -70,6 +84,7 @@ pre-bash PreToolUse Bash pre-bash.json hp_fresh sync
 pre-powershell PreToolUse PowerShell pre-ps.json hp_fresh sync
 pre-write PreToolUse Write pre-write.json hp_docs_read sync
 pre-gh PreToolUse Bash pre-gh.json hp_fresh sync
+pre-review PreToolUse Bash pre-review.json hp_review_ready sync
 post-quiet PostToolUse Bash post-bash.json hp_remind_quiet sync
 post-look PostToolUse Bash post-bash.json hp_remind_look sync
 post-read PostToolUse Read post-read.json hp_fresh sync

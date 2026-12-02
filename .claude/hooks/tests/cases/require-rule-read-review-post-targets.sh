@@ -110,14 +110,19 @@ rr_noseg="$fix/rr-noseg"; mkdir -p "$rr_noseg/lib"
 cp "$ruleread" "$rr_noseg/"; cp "$hooks/lib/stdin.sh" "$hooks/lib/tempdir.sh" "$hooks/lib/heredoc.sh" "$rr_noseg/lib/"
 ruleread="$rr_noseg/require-rule-read.sh" chk_target 'without lib/segments.awk the call passes' ALLOW '{"command":"gh pr review 6 -R o/r --approve"}'
 awkfail="$fix/awkfail"; mkdir -p "$awkfail"; printf '#!/usr/bin/env bash\nexit 2\n' > "$awkfail/awk"; chmod +x "$awkfail/awk"
+# The calls of these cases run with a PATH that holds no awk: pb-hook needs none and answers them by its rules.
+export PLAYBOOK_PARITY_SKIP=1
 expect 'an awk that fails lets the call pass'             ALLOW "$(RV_PATH="$awkfail" rv_verdict "$nr" Bash '{"command":"gh pr review 6 -R o/r --approve"}' "$gh_url")"
+unset PLAYBOOK_PARITY_SKIP
 noawk="$fix/noawk"; mkdir -p "$noawk"
 # A wrapper per tool, not a link: Git Bash copies an .exe for ln -s, and the copy finds none of its DLLs.
 for t in bash jq git cat timeout date tail grep mkdir rm; do
   printf '#!%s\nexec %q "$@"\n' "$(command -v bash)" "$(command -v "$t")" > "$noawk/$t"; chmod +x "$noawk/$t"
 done
+export PLAYBOOK_PARITY_SKIP=1
 expect 'a missing awk lets the review post pass'       0 "$(printf '%s' "$(tool_event "$nr" Bash '{"command":"gh pr review 6 -R o/r --approve"}' "$(next_sid)")" \
   | TMPDIR="$gate_tmp" CLAUDE_PROJECT_DIR="$rv_root" PATH="$noawk" "$noawk/bash" "$ruleread" 2>&1 | grep -c deny || true)"
+unset PLAYBOOK_PARITY_SKIP
 chk_target 'a heredoc body with an apostrophe'            DENY  '{"command":"cat <<EOF\nit'"'"'s fine\nEOF\ngh pr review 6 -R o/r --approve"}'
 chk_target 'a heredoc read by bash holds a post'          DENY  '{"command":"bash <<'"'EOF'"'\ngh pr review 6 -R o/r --approve\nEOF"}'
 chk_target 'a heredoc piped to a shell holds a post'      DENY  '{"command":"cat <<EOF | sh\ngh pr review 6 -R o/r --approve\nEOF"}'
@@ -157,10 +162,12 @@ chk_target 'a comment after a quoted span'                ALLOW '{"command":"ech
 # Without awk only the review gate passes: `gh pr create` in the same call still owes pr.md.
 pr_root="$fix/pr-root"; mkdir -p "$pr_root/.agents/rules"; printf -- '---\ntrigger: pr\n---\n' > "$pr_root/.agents/rules/pr.md"
 cr_root="$fix/cr-root"; mkdir -p "$cr_root/.agents/rules"; printf -- '---\ntrigger: carrier\n---\n' > "$cr_root/.agents/rules/carrier.md"
+export PLAYBOOK_PARITY_SKIP=1
 expect 'a missing awk keeps the carrier gate'            1     "$(printf '%s' "$(tool_event "$nr" Bash '{"command":"gh issue create -t x -b y; gh api user"}' "$(next_sid)")" \
   | TMPDIR="$gate_tmp" CLAUDE_PROJECT_DIR="$cr_root" PATH="$noawk" "$noawk/bash" "$ruleread" 2>&1 | grep -c '.agents/rules/carrier.md' || true)"
 expect 'a missing awk keeps the pr gate'                  1     "$(printf '%s' "$(tool_event "$nr" Bash '{"command":"gh pr create -t x -b y; gh api repos/o/r/pulls/5/comments"}' "$(next_sid)")" \
   | TMPDIR="$gate_tmp" CLAUDE_PROJECT_DIR="$pr_root" PATH="$noawk" "$noawk/bash" "$ruleread" 2>&1 | grep -c '.agents/rules/pr.md' || true)"
+unset PLAYBOOK_PARITY_SKIP
 deep="gh pr review 5 -R o/r --approve"; for _ in $(seq 1 20); do deep="eval $deep"; done
 expect 'a post nested too deep is read fail-closed'       DENY  "$(dm "$deep" "$all_read")"
 check_contains 'the denial names the nesting'              'nested more than 16 levels' "$(cat "$rv_last")"

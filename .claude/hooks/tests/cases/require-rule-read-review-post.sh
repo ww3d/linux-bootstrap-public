@@ -126,13 +126,16 @@ expect 'a compaction named in a later message'             ALLOW "$(rr review-co
 expect 'a compaction named in a tool result'               ALLOW "$(rr review-compact-text-result)"
 # A step of the transcript pipe that fails is a read error, never "no skill ran": the post is let through.
 # grep fails with 2 (1 only means "no line matched"); jq is not stubbed, the hook needs it before the pipe.
+# pb-hook runs no tail or grep: a stub of them changes nothing for it, so the parity run skips these calls.
+export PLAYBOOK_PARITY_SKIP=1
 for t in tail grep; do
   code=1; [ "$t" = grep ] && code=2
   st="$fix/fail-$t"; mkdir -p "$st"; printf '#!/usr/bin/env bash\nexit %s\n' "$code" > "$st/$t"; chmod +x "$st/$t"
   expect "a failing $t: fails open"                        ALLOW \
     "$(RV_PATH="$st" rv_verdict "$fix/review-head-refused.jsonl" Bash "$gh_cmd" "$gh_url")"
 done
-expect 'the same transcript, every step ok: refused'       DENY  "$(rr review-head-refused)"
+unset PLAYBOOK_PARITY_SKIP
+expect 'the same transcript, every step ok: refused'      DENY  "$(rr review-head-refused)"
 echo "== require-rule-read.sh: the forge calls of one command share one deadline, read from the injected clock =="
 # A stand-in `timeout` logs the seconds it is given and runs the command at once; RULE_GATE_NOW_EPOCH freezes the clock.
 tostub="$fix/tostub"; mkdir -p "$tostub"
