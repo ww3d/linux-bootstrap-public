@@ -62,6 +62,8 @@
 # cursor of its check line, the carriers changed since that line and the predecessor's open posts, then the lock and a
 # marker cut=switch as after a compaction. Exit 0 written (an unreadable transcript is named in the file), 2 a read
 # error (the carrier, jq or gh missing) or a usage error.
+# Every call but report --replay ends after PLAYBOOK_STATE_LIMIT_SEC (300) seconds at the latest: exit 124, 137
+# where only KILL ended it, or 143 after a caller's TERM; a save ended so has written no cursor.
 # save and restore check the state of every reference in the pairs and open boxes (lib/stale.sh): a contradiction is
 # a box "stale: ...", an unresolved reference the note "stale check: <n> not checked (<why>)".
 # A start of /controller-mode leaves <gate>/<session>-restore-owed (require-rule-read.sh): every call but reading and
@@ -77,6 +79,54 @@
 # restore file from the predecessor's newest list (the order, the maintainer's sentences and the open boxes it holds)
 # with a line on what is missing, the lock and the marker; .done notes minimum=yes. Exit 0 written, 2 not.
 set -uo pipefail
+
+# Every run but report --replay ends inside its limit, with all it started (ww3d/playbook#750): a TERM that meets bash
+# while it builds a pipe leaves the writer blocked for good, so the run has a process group of its own, ended with KILL
+# once it went over its time or took a TERM - also where the shell died at the TERM and a child did not. A `timeout`
+# inside the run has a group of its own and an orphan no parent to find it by: what is left of a run is found by the
+# run's mark in its environment, in this session only - what left the session is meant to stay.
+state_sweep() { # mark -> ends every process of this session that carries it, but this shell
+  local me="$BASHPID" sid s f p st found
+  { read -r s < "/proc/$me/stat"; } 2>/dev/null || return 0
+  read -r _ _ _ sid _ <<< "${s##*) }"
+  for _ in 1 2 3; do
+    found=''
+    while IFS= read -r f; do
+      p="${f#/proc/}"; p="${p%/environ}"
+      { read -r s < "/proc/$p/stat"; } 2>/dev/null || continue
+      read -r st _ _ s _ <<< "${s##*) }"
+      if [ "$s" = "$sid" ] && [ "$p" != "$me" ] && [ "$st" != Z ] && kill -KILL "$p" 2>/dev/null; then found=1; fi
+    done <<< "$(grep -lzxF "PLAYBOOK_STATE_RUN=$1" /proc/[0-9]*/environ 2>/dev/null)"
+    [ -n "$found" ] || break
+  done
+}
+state_alive() { # pid -> runs, a zombie not counted
+  local s
+  { read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1
+  s="${s##*) }"; [ "${s:0:1}" != Z ]
+}
+if [ -z "${PLAYBOOK_STATE_BOUND:-}" ] && [ "${2:-}" != --replay ] && command -v timeout >/dev/null 2>&1; then
+  mark="$$.$RANDOM$RANDOM"
+  PLAYBOOK_STATE_RUN="$mark" PLAYBOOK_STATE_BOUND=$$ timeout -v -k 3 "${PLAYBOOK_STATE_LIMIT_SEC:-300}" "$BASH" "$0" "$@" <&0 &
+  bound=$!
+  trap 'kill -TERM "$bound" 2>/dev/null' TERM INT HUP
+  rc=0
+  while :; do
+    wait "$bound"; rc=$?
+    kill -0 "$bound" 2>/dev/null || break
+  done
+  case "$rc" in 124|137|143) kill -KILL -- "-$bound" 2>/dev/null ;; esac
+  state_sweep "$mark"
+  exit "$rc"
+fi
+# A caller's KILL reaches its own process group only, not this one: once the shell above is gone, the run is ended.
+# The watcher is no job of this shell, so a bare `wait` never waits for it; it ends with this shell.
+if [ -n "${PLAYBOOK_STATE_BOUND:-}" ] && [ -r /proc/self/stat ]; then
+  ( { while kill -0 "$$" 2>/dev/null && state_alive "$PLAYBOOK_STATE_BOUND"; do sleep 1; done
+      state_alive "$PLAYBOOK_STATE_BOUND" || { state_sweep "${PLAYBOOK_STATE_RUN:-}"; kill -KILL -- "-$PPID"; }
+    } & ) < /dev/null > /dev/null 2>&1
+fi
+unset PLAYBOOK_STATE_BOUND
 
 # shellcheck source=SCRIPTDIR/lib/state.sh
 . "${BASH_SOURCE[0]%/*}/lib/state.sh"

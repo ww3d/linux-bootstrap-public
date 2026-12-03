@@ -365,6 +365,8 @@ succ_minimum() { # why the full restore did not end
       awk '/^## The maintainer'\''s sentences/ { on = 1; next } on && /^## / { exit } on' "$v" | sed '/./,$!d' | succ_upto 3500
     else printf '_none in %s_\n' "${v:-a list: the predecessor left none}"; fi
     printf '\n## Open entries\n\n'
+    if inbox_open_text; then [ -z "$inbox_open_out" ] || { printf '%s\n' "$inbox_open_out" | succ_upto 3000; printf '\n'; }
+    else printf 'Warning: rc open not available (%s): the open entries below are from the list.\n\n' "$inbox_why"; fi
     if [ -n "$v" ]; then
       { grep '^- \[ \] ' "$v" || printf '_none_\n'; } | succ_upto 5000
     else printf '_no list under %s_\n' "${d:-${succ_fwd:-the workDir}/.agent/state/ticks}"; fi

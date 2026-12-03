@@ -37,6 +37,7 @@ resolve_gh() { # gh arguments...
   local out errf rc why
   errf="$(hook_mktemp resolve-err)" || errf=/dev/null
   out="$(timeout "$(resolve_timeout)" gh "$@" 2>"$errf")"; rc=$?
+  [ "$rc" -ne 137 ] || rc=124
   why="$(head -c 300 "$errf" | tr -d '\r' | tr '\n' ' ')"; [ "$errf" = /dev/null ] || rm -f "$errf"
   if [ "$rc" -eq 0 ]; then printf '%s' "$out"; return 0; fi
   if [ "$rc" -eq 124 ]; then resolve_set_err "no answer within $(resolve_timeout) s"; return 3; fi
@@ -212,9 +213,9 @@ resolve_question() { # qNNN -> {qNNN: stand} on stdout
     jq -nc --arg q "$q" '{($q): {error: "not checkable: no channel with status"}}'; return 0
   fi
   errf="$(hook_mktemp resolve-err)" || errf=/dev/null
-  out="$(timeout "$(resolve_timeout)" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ status "$q" 2>"$errf")"; rc=$?
+  out="$(timeout -k 2 "$(resolve_timeout)" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ status "$q" 2>"$errf")"; rc=$?
   why="$(head -c 200 "$errf" | tr -d '\r' | tr '\n' ' ')"; [ "$errf" = /dev/null ] || rm -f "$errf"
-  [ "$rc" -eq 124 ] && why="no answer within $(resolve_timeout) s"
+  { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && why="no answer within $(resolve_timeout) s"
   if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | jq -e 'type == "object" and has("status")' >/dev/null 2>&1; then
     jq -nc --arg q "$q" --arg w "not checkable: channel without status (${why:-exit $rc})" '{($q): {error: $w}}'; return 0
   fi
@@ -432,7 +433,8 @@ resolve_core_evidence() { # reference, box time (ISO), now (ISO)
     question)
       local q="$r_q"
       if [ -z "${PLAYBOOK_CARRIER_TEXT_CMD:-}" ]; then resolve_unreachable "$q: no channel with status"; return 3; fi
-      out="$(timeout "$(resolve_timeout)" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ status "$q" 2>/dev/null)"; rc=$?
+      out="$(timeout -k 2 "$(resolve_timeout)" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ status "$q" 2>/dev/null)"; rc=$?
+      [ "$rc" -ne 137 ] || rc=124
       if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | jq -e 'type == "object" and has("status")' >/dev/null 2>&1; then
         resolve_unreachable "$q: channel without status (exit $rc)"; return 3
       fi
@@ -512,6 +514,7 @@ resolve_recheck() { # items file
       "$items" > "$tmp/q"
     # gh exits non-zero when a node is gone, with the partial answer on stdout: still read.
     body="$(timeout "$(resolve_timeout)" gh api graphql -F query=@"$tmp/q" 2>/dev/null)"; rc=$?
+    [ "$rc" -ne 137 ] || rc=124
     if [ "$rc" -eq 124 ] || ! printf '%s' "$body" | jq -e '.data' >/dev/null 2>&1; then
       rm -rf "$tmp"; resolve_set_err "no readable answer"; return 3
     fi

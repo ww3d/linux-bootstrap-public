@@ -367,6 +367,8 @@ ticks_open() { # view, spec file [, the side list it replaces]
 . "${BASH_SOURCE[0]%/*}/cutchain.sh"
 # shellcheck source=SCRIPTDIR/cutpack.sh
 . "${BASH_SOURCE[0]%/*}/cutpack.sh"
+# shellcheck source=SCRIPTDIR/inbox.sh
+. "${BASH_SOURCE[0]%/*}/inbox.sh"
 
 # --- closing a box ------------------------------------------------------------------------------------------------
 # The running tool call, the key the cap of three counts by (ww3d/playbook#750): the process the agent host started
@@ -484,8 +486,10 @@ ticks_journal() { # side list, entry JSON
   ticks_events_after "$1" "${q:-0}" || true
 }
 
-# close <K> erledigt <ref> | gelesen <ids> <sentence> | ungeprueft <reason>. Exit 0 closed, 1 refused, 2 usage or
-# no transcript, 3 set to "[u] nicht pruefbar" because the forge or the channel could not be asked.
+# close <K> erledigt <ref> | gelesen <ids> <sentence> | ungeprueft <reason> | weitergegeben <seat> (an input only: rc
+# delivers it to that seat first, and the box closes only then).
+# Exit 0 closed, 1 refused, 2 usage or no transcript,
+# 3 set to "[u] nicht pruefbar" because the forge or the channel could not be asked.
 ticks_close() { # view, box id, how, arguments...
   local view="$1" id="$2" how="$3" side box tool now entry verdict rc text f=() u n=0 unc=""; shift 3
   side="$(ticks_side "$view")"; now="$(ticks_now)"
@@ -580,7 +584,19 @@ ticks_close() { # view, box id, how, arguments...
       fi
       entry="$(jq -nc --arg b "$id" --arg r "$reason" --arg t "$tool" --arg at "$now" \
         '{box: $b, how: "released", reason: $r, toolUse: $t, at: $at, text: ("abgelegt: " + $r)}')" ;;
-    *) echo "how: erledigt, gelesen, ungeprueft or abgelegt" >&2; return 2 ;;
+    weitergegeben)
+      [ $# -eq 1 ] || { echo "usage: close <K> weitergegeben <seat>" >&2; return 2; }
+      local specs spec; specs="$(inbox_specs_of_box "$side" "$id")"
+      [ -n "$specs" ] || { echo "refused: $id is no input of rc's book, nothing to forward" >&2; return 1; }
+      inbox_there || { echo "refused: $id not forwarded, it stays open: $inbox_why" >&2; return 1; }
+      while IFS= read -r spec; do
+        inbox_settle_spec "$spec" --forwarded "$1" \
+          || { echo "refused: $id not forwarded, it stays open: $inbox_why" >&2; return 1; }
+      done <<< "$specs"
+      entry="$(jq -nc --arg b "$id" --arg r "$1" --arg t "$tool" --arg at "$now" \
+        '{box: $b, how: "done", ref: $r, evidence: {ok: true, kind: "forwarded", ref: $r, at: $at}, toolUse: $t, at: $at,
+          text: "weitergegeben an \($r)"}')" ;;
+    *) echo "how: erledigt, gelesen, ungeprueft, abgelegt or weitergegeben" >&2; return 2 ;;
   esac
   ticks_journal "$side" "$entry" || return 2
   ticks_register "$view"

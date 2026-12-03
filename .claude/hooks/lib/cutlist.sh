@@ -164,6 +164,10 @@ cutlist_build() { # view, builder spec file, session, source, held file, unexami
   done
   # The fold state moves on only once the new list stands (ww3d/playbook#767).
   cutfold_commit "$s" "$d" || { rm -rf "$d"; return 2; }
+  # What this build closed itself is settled in rc's inbox book too (ww3d/playbook#750).
+  # Only a save asks rc: a restore has no time of its own for it.
+  inbox_queue_closed "$side" "${from:-0}"
+  [ "$src" != save ] || { inbox_close_wakeups; inbox_flush; }
   rm -rf "$d"
 }
 

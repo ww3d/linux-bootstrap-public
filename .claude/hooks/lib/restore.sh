@@ -27,6 +27,7 @@ def sect($t): [$view | split("\n## ")[] | select(startswith($t + "\n"))] | first
   | sub("^[^\n]*\n"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") | if . == "" then "_none_" else . end;
 def quote: split("\n") | map("> " + .) | join("\n");
 def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind == "instruction" or .kind == "predecessor";
+def input_kind: .kind == "human" or .kind == "open-question" or .kind == "message";
 ($led[0] // {}) as $led
 | [$led[] | select(.state == "open" and (.own | not) and .old == null)] as $open
 # The old open inputs stand as one line with their number and age, not one by one (ww3d/playbook#750).
@@ -39,7 +40,7 @@ def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind 
 | ([$led[] | select(.state == "open" and .own)] | length) as $own
 | ("# \($title)\n\nList of this cut: \($v) - close its boxes there; this file is not updated.\n\nAt most 10,000 bytes,"
    + " the newest first. The whole stand, every message, helper result, carrier change and tool addition verbatim: \($all)"
-   + "\n\nClose only with the tool: bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <ids> <sentence>"
+   + "\n\nClose only with the tool: bash .claude/hooks/ticks.sh close <id or rc key> erledigt <reference> | gelesen <ids> <sentence>"
    + " | ungeprueft <reason> | abgelegt <reason>; a tick by hand counts as open.") as $head
 | ($head | if b <= 598 then . else (split("\n\n")[0:2] | join("\n\n")) + "\n\n" + ($head | split("\n\n")[2:] | join(" ") | cut(596 - ((split("\n\n")[0:2] | join("\n\n")) | b))) end) as $head
 | "## Step and todos\n\n" as $h1 | "## Rule files to reread\n\n" as $h2
@@ -50,9 +51,23 @@ def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind 
 | (if ($sent | length) == 0 then "_none_" else ($s.out | join("\n\n"))
     + (if $s.rest > 0 or $s.cut then "\n\n\($s.rest) older sentences\(if $s.cut then " and the whole of the one cut above" else "" end)"
         + " in \($all), section \"The maintainer'"'"'s sentences since the cursor\"." else "" end) end) as $sents
-| ([$order[] | "- \(.id) \(.key | sid) \(.kind // "-") \(.at // "-") \(.text | cut(140))"]) as $lines
-| fit($lines; 3000 - ($h4 | b) - 800) as $o
-| ([if ($lines | length) == 0 then "_none_" else ($o.out | join("\n")) end]
+# The open inputs come from rc'"'"'s book (rc open) where it answered, from the list only where it did not
+# (ww3d/playbook#750).
+| ($inbox[0] // null) as $ib
+| (if $ib == null then [] else [$ib.items | sort_by(.at) | reverse[] | "- \(.key) \(.at[0:16]) \(.text | cut(110))"] end) as $rcl
+| fit($rcl; 1400) as $i
+| (if $ib == null then [] else [$order[] | select(input_kind)] end) as $hidden
+| ([$order[] | select($ib == null or (input_kind | not))
+    | "- \(.id) \(.key | sid) \(.kind // "-") \(.at // "-") \(.text | cut(140))"]) as $lines
+| fit($lines; 3000 - ($h4 | b) - 800 - $i.n) as $o
+| ((if $ib == null then ["Warning: rc open not available (\($why)): the open inputs below are from the lists."]
+    else ["Open inputs (rc open, seat \($ib.seat // "-")): \($ib.open) open"
+        + (if $ib.oldestAt != null then ", oldest \($ib.oldestAt[0:16])" else "" end)]
+      + (if ($rcl | length) > 0 then [($i.out | join("\n"))] else [] end)
+      + (if $i.rest > 0 then ["\($i.rest) more: rc open --max-bytes 0"] else [] end)
+      + (if ($hidden | length) > 0 then ["\($hidden | length) open inputs of the lists not shown here: bash .claude/hooks/ticks.sh pending"] else [] end)
+    end)
+   + (if ($lines | length) > 0 then [$o.out | join("\n")] elif $ib == null then ["_none_"] else [] end)
    + (if $o.rest > 0 then ["\($o.rest) more open, oldest since \($oldest.at // "-") (\($oldest.id // "-")): bash .claude/hooks/ticks.sh pending"] else [] end)
    + (if ($aged | length) > 0 then ["\($aged | length) old open, oldest since \($oldest_old // "-"): bash .claude/hooks/ticks.sh pending --old"] else [] end)
    + (if $own > 0 then ["\($own) own sentences open, without a duty: bash .claude/hooks/ticks.sh pending --own"] else [] end)
@@ -143,9 +158,14 @@ restore_short() { # view, read file, session of the list, work folder
   rm -f "$4/ledger.for"; ticks_ledger_file "$4/ledger.json" "$3" || return 2
   # shellcheck disable=SC2154 # ticks_ledger_in is set by ticks_ledger_file (lib/ticks.sh)
   [ ${#ticks_ledger_in[@]} -ne 1 ] || printf '%s' "${ticks_ledger_in[0]}" > "$4/ledger.for"
+  # The open inputs of rc's book; where rc gives none, the file is empty and the reason stands in the section.
+  local why=""
+  # shellcheck disable=SC2154 # inbox_why is set by lib/inbox.sh
+  if ! inbox_open_json "$4/inbox.json"; then why="$inbox_why"; : > "$4/inbox.json"; fi
   # shellcheck disable=SC2154 # ticks_state_jq is set by lib/ticks.sh
   # shellcheck disable=SC2094 # ticks_write replaces the file only after jq has read all of it
   jq -nRs --slurpfile led "$4/ledger.json" --slurpfile c "$4/cand.jsonl" --arg title "${rs_title:-Restore}" \
+    --slurpfile inbox "$4/inbox.json" --arg why "$why" \
     --arg v "$1" --arg all "$all" --arg exp "$exp" --argjson expired "${expired:-0}" --argjson skipped "${rs_skipped:-0}" \
     "input as \$view | $ticks_state_jq$restore_short_jq" < "$1" | tr -d '\r' | cut_mask
 }

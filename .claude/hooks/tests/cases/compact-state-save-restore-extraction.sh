@@ -136,4 +136,15 @@ check_not_contains 'budget enough: no box' 'Restore unvollstaendig' "$(cat "$(cs
 check_contains '  and the history is read' 'Eisbrecher' "$(cat "$(cs_rfile cse)")"
 check_not_contains '  and no note in the marker' 'incomplete=' "$(cat "$cs_gate/cse-cut-pending")"
 
+# A step of the restore that only the KILL ends (137) was cut short like one that gave 124.
+stub="$fix/cs-stub-killed"; mkdir -p "$stub"
+# shellcheck disable=SC2016 # the text of the stand-in script, expanded when it runs
+printf '#!/usr/bin/env bash
+case "$*" in *" state_restore_gather "*) exit 137 ;; esac
+exec %q "$@"
+' "$(command -v timeout)" > "$stub/timeout"
+chmod +x "$stub/timeout"
+PATH="$stub:$PATH" RESTORE_BUDGET_S=75 PLAYBOOK_RESTORE_CLOCK='echo 0' cs_restore csk "$tx" >/dev/null 2>&1
+check_contains 'killed step: the box says the restore is incomplete' 'Restore unvollstaendig' "$(cat "$(cs_rfile csk)")"
+
 finish

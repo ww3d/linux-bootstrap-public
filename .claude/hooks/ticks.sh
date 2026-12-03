@@ -9,6 +9,9 @@
 #         bash ticks.sh close <id> erledigt <reference> [--list <list.md>]
 #         bash ticks.sh close <id> gelesen <change ids> <sentence why nothing is to do> [--list <list.md>]
 #         bash ticks.sh close <id> ungeprueft <reason> [--list <list.md>]
+#         bash ticks.sh close <id> weitergegeben <seat> [--list <list.md>]
+#         bash ticks.sh close <rc key> erledigt <reference> | gelesen <sentence>
+#                                 | abgelegt <reason> | weitergegeben <seat>
 #         bash ticks.sh check [<list.md>]   (exit 3 when a source was not reachable)
 #         bash ticks.sh guard [--list <list.md>]
 #         bash ticks.sh count [--own | --old] [--session <id>]
@@ -27,6 +30,11 @@
 #   close         the only way to close a box; at most three per tool call of the session or a helper; the ref is
 #                 owner/repo#N, its URL, a comment URL, owner/repo@sha or qNNN
 #                 close and check of an older list go to the newest one (cutlist_redirect in lib/cutlist.sh)
+#                 a closed input is settled in rc's inbox book (rc settle, lib/inbox.sh): erledigt at a commit as done,
+#                 at any other carrier as carried, gelesen and abgelegt as info, weitergegeben as forwarded; without rc
+#                 or where it fails, the list closes with a warning and the settle is tried again at save and restore.
+#                 What a save closes itself is settled too: found at a carrier (carried), answered by rc (done)
+#                 <rc key> is a dlv_ or snt_ of rc open: its box closes with it, without one rc settles alone
 #   check         evidence edited or deleted after the tick, and comments of others the own account edited or
 #                 deleted at a carrier, reopen their box
 #   guard         the Stop check: one warning line while a registered list has an open box, never a block
@@ -53,7 +61,7 @@ here="${BASH_SOURCE[0]%/*}"
 # shellcheck source=SCRIPTDIR/lib/ticks.sh
 . "$here/lib/ticks.sh"
 
-usage() { sed -n '8,47p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '8,55p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # The one registered list, when no --list names one; a list registered under two spellings of its path is one.
 pick_list() {
@@ -106,6 +114,23 @@ case "$cmd" in
     ticks_open "$list" "${args[1]}" ;;
   close)
     [ ${#args[@]} -ge 3 ] || { usage >&2; exit 2; }
+    # A key of rc open: the box of the session's list that stands for it, else the book alone.
+    # shellcheck disable=SC2154 # inbox_why, inbox_kind and inbox_proof are set by lib/inbox.sh
+    if inbox_is_key "${args[0]}"; then
+      key="${args[0]}"
+      [ -n "$list" ] || list="$(cutlist_latest "$session")"
+      box=""; [ -z "$list" ] || box="$(inbox_box_of_key "$(ticks_side "$(ticks_abs "$list")")" "$key")"
+      if [ -z "$box" ]; then
+        inbox_receipt "${args[1]}" "${args[*]:2}" || { echo "how: erledigt, gelesen, abgelegt or weitergegeben" >&2; exit 2; }
+        inbox_there || { echo "refused: $key stays open: $inbox_why" >&2; exit 1; }
+        inbox_call "$key" "$inbox_kind" "$inbox_proof" || { echo "refused: $key stays open: $inbox_why" >&2; exit 1; }
+        echo "$key settled in rc (${inbox_kind#--}); no box of a list stands for it"; exit 0
+      fi
+      args[0]="$box"
+      # By its rc key nobody knows the box's change ids: the tool names them.
+      [ "${args[1]}" != gelesen ] || args=("$box" gelesen "$(jq -r --arg id "$box" '[.boxes[] | select(.id == $id)
+        | .changes[]?.id] | join(",")' < "$(ticks_side "$(ticks_abs "$list")")" | tr -d '\r')" "${args[@]:2}")
+    fi
     [ -n "$list" ] || list="$(pick_list)" || exit 2
     list="$(ticks_abs "$list")"
     cutlist_redirect "$list" "${args[0]}"; rc=$?
@@ -118,7 +143,12 @@ case "$cmd" in
     fi
     # shellcheck disable=SC2154 # set by cutlist_redirect (lib/cutlist.sh)
     list="$cutlist_to"; locked
-    ticks_close "$list" "${args[@]}" ;;
+    ticks_close "$list" "${args[@]}"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "${args[1]}" != weitergegeben ]; then
+      ticks_unlock
+      inbox_settle_box "$(ticks_side "$list")" "${args[0]}" "${args[1]}" "${args[2]:-}"
+    fi
+    exit "$rc" ;;
   check)
     [ -n "$list" ] || list="${args[0]:-}"
     [ -n "$list" ] || list="$(pick_list)" || exit 2

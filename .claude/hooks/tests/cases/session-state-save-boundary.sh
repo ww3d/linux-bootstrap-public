@@ -74,8 +74,12 @@ SS_SESSION=ss16 save --transcript "$tx16"
 expect 'odd line: save still lists, exit 0' 0 "$rc"
 check_contains 'odd line: the human line after it is a box' 'L2 2026-11-12T1002Z human: Nach der seltsamen Zeile' "$(SS_SESSION=ss16 list)"
 
-# A hanging fetch or channel ends at its time limit: a timeout stand-in that answers 124.
-mkdir -p "$fix/ss-tobin"; printf '#!/usr/bin/env bash\nexit 124\n' > "$fix/ss-tobin/timeout"; chmod +x "$fix/ss-tobin/timeout"
+# A hanging fetch or channel ends at its time limit: a timeout stand-in that answers 124. The bound of the whole save
+# (timeout -v) runs as itself.
+mkdir -p "$fix/ss-tobin"
+# shellcheck disable=SC2016 # the text of the stand-in script, expanded when it runs
+printf '#!/usr/bin/env bash\n[ "$1" != -v ] || exec %q "$@"\nexit 124\n' "$(command -v timeout)" > "$fix/ss-tobin/timeout"
+chmod +x "$fix/ss-tobin/timeout"
 out="$(cd "$proj" && PATH="$fix/ss-tobin:$forge_bin:$PATH" SS_FORGE="$forge" TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" \
   PLAYBOOK_CARRIER_TEXT_CMD="true" CLAUDE_CODE_SESSION_ID=ss18 bash "$ss" save --transcript "$tx15" 2>&1)"; rc=$?
 check_contains 'timeout: the channel is named as timed out' 'PLAYBOOK_CARRIER_TEXT_CMD timed out' "$out"
@@ -83,5 +87,10 @@ out="$(cd "$proj" && PATH="$fix/ss-tobin:$forge_bin:$PATH" SS_FORGE="$forge" TMP
   CLAUDE_CODE_SESSION_ID=ss18 bash "$ss" save --carrier ww3d/playbook#15 --transcript "$tx15" 2>&1)"; rc=$?
 expect 'timeout: a carrier fetch that timed out is exit 2' 2 "$rc"
 check_contains 'timeout: it says the fetch timed out' 'gh timed out' "$out"
+
+# 137 is what `timeout -k` ends with where it had to KILL: the same "timed out" as 124.
+out="$(cd "$proj" && PATH="$forge_bin:$PATH" SS_FORGE="$forge" TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" \
+  PLAYBOOK_CARRIER_TEXT_CMD="exit 137 #" CLAUDE_CODE_SESSION_ID=ss18 bash "$ss" save --transcript "$tx15" 2>&1)"
+check_contains 'killed: the channel text is named as timed out' 'further channel: not checked (PLAYBOOK_CARRIER_TEXT_CMD timed out after 60 s)' "$out"
 
 finish

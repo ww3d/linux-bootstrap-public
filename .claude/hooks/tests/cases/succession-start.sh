@@ -33,7 +33,9 @@ expect 'lock: free once both are read in full' PASS "$(lk_verdict n1 Bash)"
 # --- a second start of the same session: the file is not read again, no lock ---
 before="$(cksum < "$f")"
 out="$(su_start n1)"
-expect 'again: the hook says nothing' '' "$out"
+# Without rc the open entries of the lists are named, with the warning line (ww3d/playbook#750).
+check_contains 'again: only the open entries rc cannot be asked for' 'Warning: rc open not available' "$out"
+check_not_contains '  and no restore after the switch' 'succeeds the predecessor' "$out"
 absent_file 'again: no lock' "$cs_gate/n1-compact-lock"
 expect 'again: the restore file stays as it was' "$before" "$(cksum < "$f")"
 
@@ -147,5 +149,13 @@ out="$(su_event m5 startup | env RESTORE_SWITCH_FULL_S=0.01 PATH="$stub:$forge_b
 check_contains 'open file: the hook says neither file was written' 'Restore after the switch not written (the full restore ended with exit 124' "$out"
 check_contains '  and why the minimum file is missing' 'cannot put ' "$out"
 absent_file 'open file: no half file is left' "$(rf m5).tmp"
+# 137, the KILL of `timeout -k`, is named as the time limit.
+stub="$fix/su-stub-killed"; mkdir -p "$stub"
+# shellcheck disable=SC2016 # the text of the stand-in script, expanded when it runs
+printf '#!/usr/bin/env bash\n[ "$1 $3" != "-k 0.01" ] || exit 137\nexec %q "$@"\n' "$(command -v timeout)" > "$stub/timeout"; chmod +x "$stub/timeout"
+out="$(su_event m6 startup | env RESTORE_SWITCH_FULL_S=0.01 PATH="$stub:$forge_bin:$PATH" SS_FORGE="$forge" TMPDIR="$cs_tmp" \
+  CLAUDE_PROJECT_DIR="$proj" CLAUDE_CONFIG_DIR="$cfg" "$BASH" "$restore_cs" 2>&1)"
+check_contains 'killed: the limit of the full restore is named' 'the full restore ended with exit 124 after' "$out"
+check_contains '  with its limit' '(its limit of 0.01 s)' "$out"
 
 finish

@@ -393,8 +393,8 @@ state_extract() { # transcript, start line [, line after which unexamined senten
 }
 state_extract_timed() { # seconds, transcript, output file [, line after which unexamined sentences are new]
   # shellcheck disable=SC2016 # $1 to $4 belong to the inner bash
-  timeout "$1" bash -c 'tail -n "+$2" "$1" | jq -R -n -c --argjson start "$2" --argjson from "$4" "$3"' _ "$2" "$state_start" \
-    "$state_extract_jq" "${4:-0}" > "$3" 2>/dev/null
+  timeout -k 2 "$1" bash -c 'tail -n "+$2" "$1" | jq -R -n -c --argjson start "$2" --argjson from "$4" "$3"' _ "$2" "$state_start" \
+    "$state_extract_jq" "${4:-0}" > "$3" 2>/dev/null || { local rc=$?; [ "$rc" -ne 137 ] || rc=124; return "$rc"; }
 }
 # The read of a start hook: from state_start within PLAYBOOK_RESTORE_READ_SECS; a read that outlasts it (a very large
 # transcript without a save, ww3d/playbook#692) takes the last PLAYBOOK_RESTORE_TAIL_BYTES, moves state_start there and
@@ -461,6 +461,7 @@ state_body() { # owner/repo#N, folder -> the body in <folder>/<key>.md, an error
   mkdir -p "$c" 2>/dev/null
   [ -s "$c/$k.cache" ] && etag="$(head -n 1 "$c/$k.cache" | tr -d '\r')"
   timeout "${STATE_GH_TIMEOUT:-30}" gh api -i ${etag:+-H "If-None-Match: $etag"} "repos/${1%%#*}/issues/${1##*#}" > "$raw" 2>"$2/$k.err" || rc=$?
+  [ "$rc" -ne 137 ] || rc=124
   h="$(head -n 1 "$raw" 2>/dev/null | tr -d '\r')"
   if [[ $h == HTTP/*" 304"* ]]; then
     tail -n +2 "$c/$k.cache" > "$2/$k.md" && rm -f "$2/$k.err" "$raw"; return 0
@@ -517,8 +518,9 @@ state_haystack() { # folder, carriers... -> <folder>/<key>.md per text, <folder>
   done
   if [ -n "${PLAYBOOK_CARRIER_TEXT_CMD:-}" ]; then
     local rc=0
-    timeout 60 bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ text ${STATE_SINCE:+--since "$STATE_SINCE"} \
+    timeout -k 2 60 bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ text ${STATE_SINCE:+--since "$STATE_SINCE"} \
       > "$dir/channel.md" 2>"$dir/channel.err" || rc=$?
+    [ "$rc" -ne 137 ] || rc=124
     if [ "$rc" -eq 124 ]; then
       state_hay_note="${state_hay_note}further channel: not checked (PLAYBOOK_CARRIER_TEXT_CMD timed out after 60 s)"$'\n'
       : > "$dir/channel.md"
@@ -939,6 +941,7 @@ state_changed() { # folder, checkedAt (ISO), transcript, start line, carriers...
   for r in "${repos[@]}"; do
     ( k="${r//\//_}"; rc=0
       timeout 10 gh api "repos/$r/issues?since=$at&state=all&per_page=100" > "$dir/since-$k.json" 2> "$dir/since-$k.err" || rc=$?
+      [ "$rc" -ne 137 ] || rc=124
       [ "$rc" -eq 0 ] || { [ "$rc" -ne 124 ] || echo "timed out after 10 s" > "$dir/since-$k.err"; rm -f "$dir/since-$k.json"; } ) &
   done
   wait
@@ -1061,7 +1064,8 @@ state_restore_gather() { # folder, transcript ('' where none was read), start li
 state_tool_run() { # output file, label, arguments...
   local out="$1" label="$2" rc=0 s="${STATE_TOOL_TIMEOUT:-60}"
   shift 2
-  timeout "$s" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ "$@" > "$out" 2>&1 || rc=$?
+  timeout -k 2 "$s" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ "$@" > "$out" 2>&1 || rc=$?
+  [ "$rc" -ne 137 ] || rc=124
   [ "$rc" -eq 0 ] || printf '\n%s: not checked (PLAYBOOK_CARRIER_TEXT_CMD %s %s)\n' "$label" "$1" \
     "$([ "$rc" -eq 124 ] && echo "timed out after $s s" || echo "failed, exit $rc")" >> "$out"
 }

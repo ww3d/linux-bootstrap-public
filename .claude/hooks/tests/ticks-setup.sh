@@ -11,7 +11,7 @@ t="$fix/ticks"; mkdir -p "$t/bin" "$t/proj"
 printf '#!/usr/bin/env bash\nexec bash "%s/tests/gh-double.sh" "$@"\n' "$hooks" > "$t/bin/gh"; chmod +x "$t/bin/gh"
 # The time limit: a stand-in for timeout that logs its seconds and command; with "$GH_DOUBLE_WORLD.slow" it ends a gh
 # call as the limit would (exit 124), without waiting.
-printf '#!/usr/bin/env bash\necho "$1 $2" >> "%s/timeout.log"\nif [ "$2" = gh ] && [ -e "$GH_DOUBLE_WORLD.slow" ]; then exit 124; fi\nshift; exec "$@"\n' \
+printf '#!/usr/bin/env bash\n[ "$1" != -k ] || shift 2\necho "$1 $2" >> "%s/timeout.log"\nif [ "$2" = gh ] && [ -e "$GH_DOUBLE_WORLD.slow" ]; then exit 124; fi\nshift; exec "$@"\n' \
   "$t" > "$t/bin/timeout"; chmod +x "$t/bin/timeout"
 export PATH="$t/bin:$PATH" GH_DOUBLE_WORLD="$t/world.json" CLAUDE_PROJECT_DIR="$t/proj" TICKS_TRANSCRIPT="$t/transcript.jsonl"
 export TICKS_NOW="2026-11-20T12:00:00Z" TICKS_TIMEOUT=5

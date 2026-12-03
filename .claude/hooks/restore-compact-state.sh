@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 #
-# SessionStart hook (matcher "compact|clear|startup") and SessionEnd hook (matcher "clear") - EINLESEN after a
-# compaction (ww3d/playbook#487): writes what the summary can lose, read from the transcript from the cursor of the
+# SessionStart hook (matcher "startup|resume|clear|compact|fork") and SessionEnd hook (matcher "clear") - EINLESEN
+# after a compaction (ww3d/playbook#487): writes what the summary can lose,
+# read from the transcript from the cursor of the
 # last save (session-state.sh save) to its end, and points the session at it. Generic, byte-identical across
 # consumers. Core: lib/state.sh.
 #
 # The same at the other cuts (ww3d/playbook#727):
 #   startup     with <project>/.agent/succession.json (the starting tool names the predecessor)
 #               and no <state>/<session>-succession.done: session-state.sh restore --succession writes the restore
-#               file, the lock and the marker cut=switch (lib/successor.sh); without the file the hook ends at once.
+#               file, the lock and the marker cut=switch (lib/successor.sh).
+#   startup without that file, resume, fork: no restore file; the open inputs of rc's inbox book (lib/inbox.sh) come as
+#               context, silent where none is open.
 #   clear       /clear gives a new session id: the session before it (from <gate>/clear-from, which its SessionEnd
 #               leaves) is read from the cursor of its last save, the open boxes of its list come along; lock and
 #               marker cut=clear, the lock without a line count.
@@ -89,23 +92,47 @@ if [ "$event" = SessionEnd ]; then
   exit 0
 fi
 
-# A successor's start: the file of the starting tool, once per session; without it nothing happens.
-if [ "$src" = startup ]; then
-  succ="$root/.agent/succession.json"
-  [ -n "$root" ] && [ -f "$succ" ] && [ ! -e "$root/.agent/state/$session-succession.done" ] || exit 0
+# A start that writes no restore file: the open inputs of rc's inbox book as context (ww3d/playbook#750). Silent where
+# nothing is open; where rc gives none, one line says so - without rc only while the lists hold open entries.
+open_inputs() {
+  local n ctx="" sys=""
+  export CLAUDE_PROJECT_DIR="$root" CLAUDE_CODE_SESSION_ID="$session"
+  [ -n "${RC_SESSION:-}" ] || [ -d "$root/.agent/state/ticks" ] || return 0
+  # shellcheck source=SCRIPTDIR/lib/state.sh
+  . "$here/lib/state.sh" 2>/dev/null || return 0
+  inbox_close_wakeups 2>/dev/null
+  inbox_flush 2>/dev/null
+  # shellcheck disable=SC2154 # inbox_open_out and inbox_why are set by lib/inbox.sh
+  if inbox_open_text; then ctx="$inbox_open_out"; sys="Open inputs of rc's inbox book handed to the session"
+  else
+    n="$(ticks_count "$session" "" 2>/dev/null)"
+    [ -n "${RC_SESSION:-}" ] || [ "${n:-0}" -gt 0 ] 2>/dev/null || return 0
+    sys="Open inputs: rc open not available"
+    ctx="Warning: rc open not available ($inbox_why): the open entries are those of the lists (${n:-unknown}): bash .claude/hooks/ticks.sh pending"
+  fi
+  [ -n "$ctx" ] || return 0
+  printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' \
+    "$(esc "$sys")" "$(esc "$(printf '%s' "$ctx" | mask)")"
+}
+
+# A successor's start: the file of the starting tool, once per session.
+succ="$root/.agent/succession.json"
+if [ "$src" = startup ] && [ -n "$root" ] && [ -f "$succ" ] && [ ! -e "$root/.agent/state/$session-succession.done" ]; then
   # The full restore gets its share of the hook's 90 s; where it does not end, the minimum file from the predecessor's
   # newest list stands before 80 s (ww3d/playbook#750, decision 19), never no file.
   full_s="${RESTORE_SWITCH_FULL_S:-65}"; t0=$SECONDS
-  out="$(CLAUDE_PROJECT_DIR="$root" timeout "$full_s" bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
+  out="$(CLAUDE_PROJECT_DIR="$root" timeout -k 2 "$full_s" bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
     ${transcript:+--transcript "$transcript"} 2>&1)"; rc=$?
+  [ "$rc" -ne 137 ] || rc=124
   win "$succ"
   if [ "$rc" -eq 0 ]; then
     sys="Restore after the switch written: ${out%%$'\n'*}"
     ctx="This session succeeds the predecessor $shown names. $out"
   else
     why="the full restore ended with exit $rc after $((SECONDS - t0)) s$([ "$rc" -ne 124 ] || echo " (its limit of $full_s s)")"
-    min="$(CLAUDE_PROJECT_DIR="$root" timeout 12 bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
+    min="$(CLAUDE_PROJECT_DIR="$root" timeout -k 2 12 bash "$here/session-state.sh" restore --succession "$succ" --session "$session" \
       --minimum "$why" ${transcript:+--transcript "$transcript"} 2>&1)"; mrc=$?
+    [ "$mrc" -ne 137 ] || mrc=124
     if [ "$mrc" -eq 0 ]; then
       sys="Restore after the switch: minimum file written, $why"
       ctx="This session succeeds the predecessor $shown names; $why, so only the minimum file stands. $min"
@@ -118,7 +145,11 @@ if [ "$src" = startup ]; then
     "$(esc "$(printf '%s' "$sys" | mask)")" "$(esc "$(printf '%s' "$ctx" | mask)")"
   exit 0
 fi
-[ "$src" = compact ] || [ "$src" = clear ] || exit 0
+case "$src" in
+  compact|clear) ;;
+  startup|resume|fork) [ -z "$root" ] || open_inputs; exit 0 ;;
+  *) exit 0 ;;
+esac
 
 # A sub-agent's compaction leaves the main thread as it is.
 # shellcheck source=SCRIPTDIR/lib/compaction.sh
@@ -185,7 +216,7 @@ if [ -f "$cut_marker" ]; then
   budget_left; report_s=$((left < 10 ? left : 10)); [ "$report_s" -gt 0 ] || report_s=1
   # Only a written line drops it; after a failed report this compaction's marker replaces it below, and the old cut
   # counts as hook ran by the restore trace in the transcript, not as a silent cut.
-  if CLAUDE_PROJECT_DIR="$root" timeout "$report_s" bash "$here/session-state.sh" report --undone --session "$session" \
+  if CLAUDE_PROJECT_DIR="$root" timeout -k 2 "$report_s" bash "$here/session-state.sh" report --undone --session "$session" \
     ${transcript:+--transcript "$transcript"} > /dev/null 2>&1; then
     rm -f "$cut_marker" 2>/dev/null
   fi
@@ -251,9 +282,12 @@ fi
 # One step in a shell of its own, ended with all it started when its seconds are over (124).
 restore_timed() { # seconds, function, arguments...
   local s="$1"; shift
+  local rc=0
   # shellcheck disable=SC2016 # $1 belongs to the inner bash
-  timeout "$s" "$BASH" -c "$(declare -p rs_carriers 2>/dev/null)"'
-    . "$1/lib/state.sh"; shift; "$@"' _ "$here" "$@"
+  timeout -k 2 "$s" "$BASH" -c "$(declare -p rs_carriers 2>/dev/null)"'
+    . "$1/lib/state.sh"; shift; "$@"' _ "$here" "$@" || rc=$?
+  [ "$rc" -ne 137 ] || rc=124
+  return "$rc"
 }
 # The forge and the session tool run side by side: the hook has its own time limit (settings.json).
 gather_args=("" 1 "" "")
@@ -317,8 +351,9 @@ if [ -z "$note" ]; then
   budget_left; avail=$((left - reserve))
   if [ "$avail" -gt 0 ]; then
     { grep "${state_step_grep[@]}" -- "$hist_tx" || [ $? -eq 1 ]; } > "$work/steps.jsonl"
-    rs_steps="$(timeout "$avail" jq -nRr "$state_step_jq" < "$work/steps.jsonl" 2>/dev/null)"
-    [ $? -ne 124 ] || { cut_short=1; short_to="$lines"; }
+    rs_steps="$(timeout "$avail" jq -nRr "$state_step_jq" < "$work/steps.jsonl" 2>/dev/null)"; st=$?
+    [ "$st" -ne 137 ] || st=124
+    [ "$st" -ne 124 ] || { cut_short=1; short_to="$lines"; }
     rs_steps="${rs_steps//$'\r'/}"
   else cut_short=1; short_to="$lines"; fi
 fi
@@ -396,7 +431,7 @@ else
   # The cut's line at once, not free (question 2066): a session that ends before its first turn end leaves no silent
   # cut. The marker stays; the turn end completes the line. Without jq the turn end writes the bare line.
   if command -v jq >/dev/null 2>&1; then
-    CLAUDE_PROJECT_DIR="$root" timeout "$report_s" bash "$here/session-state.sh" report --undone --session "$session" \
+    CLAUDE_PROJECT_DIR="$root" timeout -k 2 "$report_s" bash "$here/session-state.sh" report --undone --session "$session" \
       ${transcript:+--transcript "$transcript"} > /dev/null 2>&1 || true
   fi
   hint="After the compaction: read $shown ($n bytes, at most 10,000; $open open entries) in full with the Read tool before the next step, in one read. It holds, from the cursor of the last save, the step, the todos, the rule files to read again, the maintainer's newest sentences verbatim and the open entries as lines, the newest first; ${restore%.md}-all.md beside it holds everything whole, messages and helper results included. It comes before the summary."

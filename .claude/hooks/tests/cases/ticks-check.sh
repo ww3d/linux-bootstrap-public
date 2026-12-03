@@ -138,4 +138,7 @@ for k in K1 K2 K3; do close "$k" ungeprueft "Grund $k" --list "$v" >/dev/null & 
 expect "three closings at once: three journal entries, three [u]" "3 u u u" \
   "$(jq '.journal | length' "${v%.md}.json" | tr -d '\r') $(mark_of "$v" K1) $(mark_of "$v" K2) $(mark_of "$v" K3)"
 
+# 137, the KILL of `timeout -k`, is the time limit for a question to the channel too.
+check_contains 'a killed channel call is said as no answer' 'no answer within'   "$(PLAYBOOK_CARRIER_TEXT_CMD='exit 137 #' resolve_question q1)"
+
 finish

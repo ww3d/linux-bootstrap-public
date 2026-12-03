@@ -252,7 +252,7 @@ if [ "$verdict" = "ALLOW" ] && [[ $session_id =~ ^[A-Za-z0-9_-]+$ ]]; then
   fi
   if [ -n "$ticks_any" ] && [ -n "$compact_list" ]; then
     # A count that fails is unknown, never "0 open": it holds the cut's marker (ww3d/playbook#764).
-    compact_open="$(CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" timeout 10 bash "${BASH_SOURCE[0]%/*}/ticks.sh" count --session "$session_id" < /dev/null 2>/dev/null)" || compact_open=1
+    compact_open="$(CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" timeout -k 2 10 bash "${BASH_SOURCE[0]%/*}/ticks.sh" count --session "$session_id" < /dev/null 2>/dev/null)" || compact_open=1
     compact_open="${compact_open//[!0-9]/}"; compact_open="${compact_open:-1}"
     # The list the restore names, gone: the count read an older list or none, never this cut's, so it is unknown
     # (ww3d/playbook#764).
@@ -280,7 +280,7 @@ fi
 ticks_out=""
 if [ -n "$ticks_any" ]; then
   ticks_out="$(CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" TICKS_STOP_ACTIVE="$stop_hook_active" TICKS_SESSION="${session_id:--}" \
-    TICKS_WARNED="${session_id:+$gate_dir/$session_id-ticks-warned}" TICKS_PLAIN=1 timeout 10 \
+    TICKS_WARNED="${session_id:+$gate_dir/$session_id-ticks-warned}" TICKS_PLAIN=1 timeout -k 2 10 \
     bash "${BASH_SOURCE[0]%/*}/ticks.sh" guard < /dev/null 2>/dev/null)" || ticks_out=""
   ticks_out="${ticks_out//$'\r'/}"; ticks_out="${ticks_out%%$'\n'*}"
 elif [ -n "$session_id" ]; then
@@ -300,7 +300,7 @@ if [[ $session_id =~ ^[A-Za-z0-9_-]+$ ]] && [ -f "$cut_marker" ]; then
   if grep -q '^restore=pending' "$cut_marker" 2>/dev/null; then
     aborted="Restore abgebrochen: jetzt \`bash .claude/hooks/session-state.sh save\`"
     if ! grep -q '^reported=1' "$cut_marker" 2>/dev/null \
-      && CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" timeout 10 bash "${BASH_SOURCE[0]%/*}/session-state.sh" report \
+      && CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" timeout -k 2 10 bash "${BASH_SOURCE[0]%/*}/session-state.sh" report \
         --undone --session "$session_id" --transcript "$transcript" > /dev/null 2>&1; then
       printf 'reported=1\n' >> "$cut_marker" 2>/dev/null || true
     fi
@@ -309,7 +309,7 @@ if [[ $session_id =~ ^[A-Za-z0-9_-]+$ ]] && [ -f "$cut_marker" ]; then
       mv -f "$cut_marker.tmp" "$cut_marker" 2>/dev/null || rm -f "$cut_marker.tmp"
     fi
   elif [ "$verdict" = ALLOW ] && [ -z "$compact_missing" ]; then
-    if CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" timeout 10 bash "${BASH_SOURCE[0]%/*}/session-state.sh" report \
+    if CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" timeout -k 2 10 bash "${BASH_SOURCE[0]%/*}/session-state.sh" report \
       --session "$session_id" --transcript "$transcript" > /dev/null 2>&1; then
       rm -f "$cut_marker" 2>/dev/null
     fi

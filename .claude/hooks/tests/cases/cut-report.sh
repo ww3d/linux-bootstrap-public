@@ -269,11 +269,15 @@ rm -f "$cs_gate/cut15-cut-pending"
 # --- the channel: each send under 10 s, a failure holds up none ---
 tl="$fix/cut-timeout"; mkdir -p "$tl"
 # shellcheck disable=SC2016 # the text of the stand-in script, expanded when it runs
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> %q\nexec %q "$@"\n' "$tl/log" "$(command -v timeout)" > "$tl/timeout"; chmod +x "$tl/timeout"
+printf '#!/usr/bin/env bash\ns="$1"; [ "$1" != -k ] || s="$3"\n[ "$1" = -v ] || printf "%%s\\n" "$s" >> %q\nexec %q "$@"\n' "$tl/log" "$(command -v timeout)" > "$tl/timeout"; chmod +x "$tl/timeout"
 grep -q -F '"sent":false' "$cuts" && [ "$(grep -c -F '"sent":false' "$cuts")" -ge 2 ]; expect 'channel: two unsent lines to begin with' 0 "$?"
 (cd "$proj" && TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" CLAUDE_CODE_SESSION_ID=cut15 PATH="$tl:$PATH" PLAYBOOK_CARRIER_TEXT_CMD="bash $chan/fail.sh" \
   bash "$ss" report --transcript "$fix/cut1.jsonl" > /dev/null 2>&1)
 expect 'channel: every unsent line is tried despite the failures, each under 10 s' "$(grep -c -F '"sent":false' "$cuts") ok" "$(awk '{ n++; if ($1 >= 10) bad = 1 } END { print n + 0, (bad ? "over" : "ok") }' "$tl/log" 2>/dev/null)"
+# 137, the KILL of `timeout -k`, is noted as the time limit's 124.
+(cd "$proj" && TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" CLAUDE_CODE_SESSION_ID=cut15 PLAYBOOK_CARRIER_TEXT_CMD="exit 137 #" \
+  bash "$ss" report --transcript "$fix/cut1.jsonl" > /dev/null 2>&1)
+check_contains 'channel: a killed send is noted as exit 124' '"sendError":"exit 124' "$(cat "$cuts")"
 # A TERM while sending: the rewritten copy of the lines does not stay.
 (cd "$proj" && TMPDIR="$cs_tmp" CLAUDE_PROJECT_DIR="$proj" CLAUDE_CODE_SESSION_ID=cut15 PLAYBOOK_CARRIER_TEXT_CMD="kill -TERM \$(cat $term/pid)" \
   bash -c 'printf "%s" "$$" > "$1"; exec bash "$2" report --transcript "$3"' _ "$term/pid" "$ss" "$fix/cut1.jsonl" > /dev/null 2>&1); rc=$?

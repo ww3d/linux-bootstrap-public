@@ -88,7 +88,7 @@ for sf in "$repo_root/.claude/settings.json" "$repo_root/templates/root/.claude/
   g="$(jq -r '[.hooks.PreToolUse[] | .hooks[] | select((.command | endswith("/.claude/hooks/bin/pb-hook")) and .args == ["pre-tool"])] | length' "$sf")"
   r="$(jq -r '[.hooks.PostToolUse[] | select(has("matcher") | not) | .hooks[] | select((.command | endswith("/.claude/hooks/bin/pb-hook")) and .args == ["post-tool"])] | length' "$sf")"
   sv="$(jq -r '[.hooks.PreCompact[]? | .hooks[].command? | select(test("save-compact-state\\.sh\"$"))] | length' "$sf")"
-  rs="$(jq -r '[.hooks.SessionStart[]? | select(.matcher == "compact|clear|startup") | .hooks[].command? | select(test("restore-compact-state\\.sh\"$"))] | length' "$sf")"
+  rs="$(jq -r '[.hooks.SessionStart[]? | select(.matcher == "startup|resume|clear|compact|fork") | .hooks[].command? | select(test("restore-compact-state\\.sh\"$"))] | length' "$sf")"
   rse="$(jq -r '[.hooks.SessionEnd[]? | select(.matcher == "clear") | .hooks[].command? | select(test("restore-compact-state\\.sh\"$"))] | length' "$sf")"
   ban="$(jq -r '[.hooks.Stop[]? | .hooks[] | select(.asyncRewake != true and ((.command // "") | endswith("/.claude/hooks/bin/pb-hook")) and .args == ["announce"])] | length' "$sf")"
   brw="$(jq -r '[.hooks.Stop[]? | .hooks[] | select(.asyncRewake == true and ((.command // "") | endswith("/.claude/hooks/bin/pb-hook")) and .args == ["announce", "--rewake"]) | .timeout] | first // "unset"' "$sf")"

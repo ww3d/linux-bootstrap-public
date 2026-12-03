@@ -308,8 +308,8 @@ cut_send() { # cuts file
     # Taken only with a receipt (ww3d/playbook#727, question 1855): exit 0, or 12 (queued at the receiver), and
     # exactly one line that is not empty on stdout.
     # shellcheck disable=SC2016 # $@ belongs to the inner bash
-    receipt="$(timeout "$((left / 10)).$((left % 10))" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ report --file "$file" 2>"$file.err")"
-    rc=$?
+    receipt="$(timeout -k 2 "$((left / 10)).$((left % 10))" bash -c "$PLAYBOOK_CARRIER_TEXT_CMD"' "$@"' _ report --file "$file" 2>"$file.err")"
+    rc=$?; [ "$rc" -ne 137 ] || rc=124
     receipt="$(printf '%s\n' "$receipt" | tr -d '\r' | grep -v '^[[:space:]]*$')"
     why=""
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 12 ]; then

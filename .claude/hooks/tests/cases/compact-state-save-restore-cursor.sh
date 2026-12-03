@@ -140,5 +140,10 @@ f="$(cs_afile cs34)"
 check_contains 'tool additions: the time limit is said' 'tool additions: not checked (PLAYBOOK_CARRIER_TEXT_CMD extra timed out after ' \
   "$(cs_sect 'Tool additions' "$f")"
 check_contains 'tool additions: the time limit keeps the rest' 'Peer-Satz Pelikan' "$(cat "$f" 2>/dev/null)"
+# 137, the KILL of `timeout -k`, is said as the time limit too.
+sed -i 's/exit 124/exit 137/' "$cs_to/timeout"
+PLAYBOOK_CARRIER_TEXT_CMD="bash $tool" cs_restore cs35 "$tc" "$cs_to:$PATH" >/dev/null 2>&1
+check_contains 'tool additions: a killed call is said as the time limit' 'tool additions: not checked (PLAYBOOK_CARRIER_TEXT_CMD extra timed out after ' \
+  "$(cs_sect 'Tool additions' "$(cs_afile cs35)")"
 
 finish
