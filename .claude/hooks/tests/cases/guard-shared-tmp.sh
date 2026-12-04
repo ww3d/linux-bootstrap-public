@@ -224,6 +224,14 @@ check_contains 'several hits: the first named'   '/tmp/a.md ->' "$o"
 check_contains 'several hits: the second named'  'D:/tmp/c.md ->' "$o"
 expect 'one hit is named once'                   1 "$(gt_count '/tmp/a.md ->' "$o")"
 
+echo "-- input only jq reads --"
+gt_raw() { printf '{"session_id":%s,"tool_name":"Write","tool_input":{"file_path":"/tmp/jq.md","x":%s}}' "$1" "$2"; }
+gt_deep="$(printf '[%.0s' {1..200})$(printf ']%.0s' {1..200})"
+expect 'a value nested 200 deep'                 WARN "$(gt_verdict "$(gt_hook "$(gt_raw '"gt-sid-1"' "$gt_deep")")")"
+expect 'a NaN'                                   WARN "$(gt_verdict "$(gt_hook "$(gt_raw '"gt-sid-1"' NaN)")")"
+expect 'a number past a double'                  WARN "$(gt_verdict "$(gt_hook "$(gt_raw '"gt-sid-1"' 1e1000)")")"
+check_contains 'a number as the session id'      '1e+2-jq.md' "$(gt_hook "$(gt_raw 1e2 0)")"
+
 echo "-- the log of the hits --"
 rm -f "$gt_log"
 gt_hook "$(gt_ev_w /tmp/log-a.md "$gt_pad")" >/dev/null
@@ -271,24 +279,26 @@ gt_bin() { # name, [tools to leave out] -> a PATH folder with wrappers of the to
   done
   printf '%s' "$d"
 }
-gt_status() { # envelope, PATH -> the exit status and whether anything was printed
+gt_status() { # envelope, PATH, [NAME=value]... -> the exit status and whether anything was printed
   local o rc
-  o="$(printf '%s' "$1" | env TMPDIR="$gt_dir/gate" PLAYBOOK_TMP_GUARD_LOG="$gt_log" PATH="$2" "$BASH" "$gtguard" 2>/dev/null)"; rc=$?
+  o="$(printf '%s' "$1" | env TMPDIR="$gt_dir/gate" PLAYBOOK_TMP_GUARD_LOG="$gt_log" PATH="$2" "${@:3}" "$BASH" "$gtguard" 2>/dev/null)"; rc=$?
   printf '%s %s' "$rc" "$([ -n "$o" ] && echo out || echo none)"
 }
 gt_hit="$(gt_ev Bash command 'echo x > /tmp/a.md' gt-sid-1 "$gt_pad")"
+# pb-hook starts none of the programs these runs break: parity skips them.
+gt_skip=PLAYBOOK_PARITY_SKIP=1
 expect 'the same call warns with every program' '0 out'  "$(gt_status "$gt_hit" "$(gt_bin all)")"
-expect 'no jq: through'                         '0 none' "$(gt_status "$gt_hit" "$(gt_bin nojq jq)")"
-expect 'no awk: through'                        '0 none' "$(gt_status "$gt_hit" "$(gt_bin noawk awk)")"
+expect 'no jq: through'                         '0 none' "$(gt_status "$gt_hit" "$(gt_bin nojq jq)" "$gt_skip")"
+expect 'no awk: through'                        '0 none' "$(gt_status "$gt_hit" "$(gt_bin noawk awk)" "$gt_skip")"
 expect 'a broken envelope: through'             '0 none' "$(gt_status '{"tool_name":"Bash","tool_input":{"command":"echo x > /tmp/a.md"' "$(gt_bin all)")"
 expect 'an envelope that is no JSON: through'   '0 none' "$(gt_status 'echo x > /tmp/a.md' "$(gt_bin all)")"
 expect 'an empty envelope: through'             '0 none' "$(gt_status '' "$(gt_bin all)")"
 gt_to="$(gt_bin tmo timeout)"; printf '#!%s\nexit 124\n' "$BASH" > "$gt_to/timeout"; chmod +x "$gt_to/timeout"
-expect 'a timeout of jq and awk: through'       '0 none' "$(gt_status "$gt_hit" "$gt_to")"
+expect 'a timeout of jq and awk: through'       '0 none' "$(gt_status "$gt_hit" "$gt_to" "$gt_skip")"
 gt_bad="$(gt_bin badawk awk)"; printf '#!%s\nexit 3\n' "$BASH" > "$gt_bad/awk"; chmod +x "$gt_bad/awk"
-expect 'an awk that fails: through'             '0 none' "$(gt_status "$gt_hit" "$gt_bad")"
+expect 'an awk that fails: through'             '0 none' "$(gt_status "$gt_hit" "$gt_bad" "$gt_skip")"
 gt_badjq="$(gt_bin badjq jq)"; printf '#!%s\nexit 3\n' "$BASH" > "$gt_badjq/jq"; chmod +x "$gt_badjq/jq"
-expect 'a jq that fails: through'               '0 none' "$(gt_status "$gt_hit" "$gt_badjq")"
+expect 'a jq that fails: through'               '0 none' "$(gt_status "$gt_hit" "$gt_badjq" "$gt_skip")"
 expect 'no timeout program: it still works'     '0 out'  "$(gt_status "$gt_hit" "$(gt_bin notmo timeout)")"
 expect 'a write with no file_path: through'     '0 none' "$(gt_status '{"tool_name":"Write","session_id":"s","tool_input":{"content":"/tmp/x"}}' "$(gt_bin all)")"
 expect 'a command that is no string: through'   '0 none' "$(gt_status '{"tool_name":"Bash","session_id":"s","tool_input":{"command":["/tmp/x"]}}' "$(gt_bin all)")"
@@ -319,6 +329,8 @@ check_line 'replay: the hits'                     'HITS 3' "$o"
 check_line 'replay: the sessions with a hit'      'HIT-SESSIONS 2' "$o"
 check_line 'replay: the distinct paths'           'HIT-PATHS 3' "$o"
 check_line 'replay: own scratchpad and web area left out'  'OWN-AREA 2' "$o"
+check_line 'replay: pb-hook finds the same, own area included'  'PB-HITS 5' "$o"
+check_line 'replay: no call judged unlike'      'DIFFERENT 0' "$o"
 check_contains 'replay: a hit line names the path and the call' 'HIT ' "$o"
 check_contains 'replay: the write is named'       '/tmp/replay-b.md' "$o"
 check_not_contains 'replay: a read is no hit'     'replay-c.md' "$o"

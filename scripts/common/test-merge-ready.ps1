@@ -101,7 +101,7 @@
        (this script, $docOnly).
 
     6. Form. test-pr-form.ps1 (online, -Repo and -Pr) finds no form point: comment
-       length, body headings, anchor, run line, spec file, size. A point the
+       length, body headings, anchor, run line, spec file, wave evidence, size. A point the
        script cannot read is a warning, not a failure; -FormWaive <reason> passes
        the waiver the anchor issue carries, -FormScript names another script.
 

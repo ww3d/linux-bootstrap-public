@@ -25,10 +25,12 @@
 #   web   In a web session (CLAUDE_CODE_REMOTE=true) every process of the container belongs to the session and no
 #         foreign session runs there, so the orchestrator's grant, which lives on the local machine, could never
 #         reach it (ww3d/playbook#712; the precedent is guard-shared-tmp.sh, silent in web sessions). Every ending
-#         passes - by number, broad, by name, by filter, with a target the hook cannot read - except an ending by
-#         number of the session's own Claude Code process or one of its ancestors, which stays denied (it would end
-#         the session); a name or a filter that happens to match them is not checked. Where the process tree cannot
-#         be read, nothing by number passes in a web session either. Locally nothing changes.
+#         passes - by number, broad, by name, by filter, with a target the hook cannot read - except two, which stay
+#         denied: a target only known at run time (a variable, a
+#         substitution, a value from a pipeline or file: its number cannot be checked) and an ending by number of the
+#         session's own Claude Code process or one of its ancestors (it would end the session); a name or a
+#         filter that happens to match them is not checked. Where the process tree cannot be read, nothing by
+#         number passes in a web session either. Locally nothing changes.
 #   deny  broad ending: by name, one or several (`pkill x`, `taskkill /IM x.exe`,
 #         `Stop-Process -Name x`), by pattern or filter (`pkill -f x`, `killall 'a*'`, `/IM *`,
 #         `taskkill /FI`, a CIM/WMI filter on a name or command line), `kill 0` / `kill -1` / a
@@ -118,13 +120,26 @@ fi
 # flag plus a base64 run. "skills" (as in .claude/skills/) is not "kill": the word must
 # not follow an "s", except as `pskill`, `tskill` and the standalone command `skill`.
 shopt -s nocasematch
-hint_re='([^s]|^)kill|(ps|ts)kill|stop-process|spps|wmic|terminate|(^|[^a-z0-9/_.-])skill[[:space:]]|-e(nc[a-z]*|c)?[[:space:]]+[a-z0-9+/=]{8,}'
+hint_re='([^s]|^)kill|(ps|ts)kill|stop-process|spps|wmic|terminate|win32_process|(^|[^a-z0-9/_.-])skill([[:space:]]|[^ -~])|-e(nc[a-z]*|c)?([[:space:]]|[^ -~])+[a-z0-9+/=]{8,}'
 [[ $input =~ $hint_re ]] || exit 0
 shopt -u nocasematch
 
 command -v jq >/dev/null 2>&1 || exit 0
 cmd="$(jq -j '.tool_input.command // ""' <<<"$input" 2>/dev/null || true)"
 [ -n "$cmd" ] || exit 0
+
+# Blanks beyond ASCII part words in PowerShell, in bash only by locale: read as a space in every locale, by
+# their UTF-8 bytes (U+0085, U+00A0, U+1680, U+2000-200A, U+2028, U+2029, U+202F, U+205F, U+3000).
+wide=($'\xc2\x85' $'\xc2\xa0' $'\xe1\x9a\x80' $'\xe2\x80\x80' $'\xe2\x80\x81' $'\xe2\x80\x82' $'\xe2\x80\x83'
+  $'\xe2\x80\x84' $'\xe2\x80\x85' $'\xe2\x80\x86' $'\xe2\x80\x87' $'\xe2\x80\x88' $'\xe2\x80\x89' $'\xe2\x80\x8a'
+  $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xaf' $'\xe2\x81\x9f' $'\xe3\x80\x80')
+spaced() { # text -> global plain, every wide blank a space
+  plain="$1"; local b
+  for b in "${wide[@]}"; do
+    [[ $plain != *"$b"* ]] || plain="${plain//"$b"/ }"
+  done
+}
+spaced "$cmd"; cmd="$plain"
 
 deny_with() { # reason -> the deny answer, then exit 0
   jq -cn --arg r "$1" '{
@@ -157,17 +172,29 @@ fi
 # a command position.
 t="${cmd,,}"
 
-# Text the shell does not run: the heredoc recognition lives in lib/heredoc.sh. Where it cannot be loaded, no body
+# Text the shell does not run: the heredoc recognition lives in lib/heredoc-kill.sh. Where it cannot be loaded, no body
 # is stripped and every quoted span keeps its words (a false block rather than a missed kill).
-# shellcheck source=SCRIPTDIR/lib/heredoc.sh
-. "${BASH_SOURCE[0]%/*}/lib/heredoc.sh" 2>/dev/null || { strip_heredocs() { hd_out="$1"; }; strip_herestrings() { hd_out="$1"; }; subst_only() { sub_out="$1"; }; }
-if [ "$tool" = Bash ]; then strip_heredocs "$t"; else strip_herestrings "$t"; fi
+# shellcheck source=SCRIPTDIR/lib/heredoc-kill.sh
+. "${BASH_SOURCE[0]%/*}/lib/heredoc-kill.sh" 2>/dev/null || { strip_kill_heredocs() { hd_out="$1"; }; strip_herestrings() { hd_out="$1"; }; subst_only() { sub_out="$1"; }; }
+if [ "$tool" = Bash ]; then strip_kill_heredocs "$t"; else strip_herestrings "$t"; fi
 t="$hd_out"
 # A backslash-escaped double quote (`powershell -Command "... \"x\" ..."`) does not close a span: it is set
 # aside as \x01 while the quotes are masked and restored after. An escaped backslash (`"C:\\"`) goes first
 # (\x02), so the quote behind it still closes the span.
 t="${t//\\\\/$'\x02'}"
 t="${t//\\\"/$'\x01'}"
+# cmd's `for ... %a in (...) do taskkill`, every loop of the call: the quotes of its header close no span of
+# the outer command, and what follows `do` is a command of its own.
+for_re='for([[:space:]]+(/[dflr]|"[^"]*"|[^[:space:]"%&|;]+))*[[:space:]]+%+~?[a-z][[:space:]]+in[[:space:]]*\('
+do_re='\)[[:space:]]*do([[:space:]]+@?|@|[[:space:]]*\()'
+opened=""
+while [[ $t =~ $for_re ]]; do
+  m="${BASH_REMATCH[0]}"; before="${t%%"$m"*}"; rest="${t#*"$m"}"
+  [[ $rest =~ $do_re ]] || break
+  end="${BASH_REMATCH[0]}"; loop="${m}${rest%%"$end"*}"
+  opened+="${before}${loop//\"/ }) ; "; t="${rest#*"$end"}"
+done
+t="${opened}${t}"
 
 # Blank the separators and spaces inside a quoted span, so no word in it reaches a command
 # position. Left alone: the span after a code flag or `ssh <host>`, the substitutions (`$(`, backtick) of a
@@ -179,7 +206,7 @@ mask_quotes() { # text -> global masked
   # A `}` inside ${...//...} would end the expansion: hence the variable. A backtick left in a span reaching
   # here would stand as a separator, though no shell runs it there.
   local blank='[[:space:];|&(){}`]'
-  local code_re='(^|[[:space:]])(-[a-z]*c|-command|-e|/c|/k|eval)[[:space:]]*$'
+  local code_re='(^|[[:space:]])(-[a-z]*c|-command|-e|//?c|//?k|eval)[[:space:]]*$'
   # A search tool's `-e`/`-E` (lower case here) takes a pattern, which is data - up to the end of its command.
   local nl=$'\n'
   # shellcheck disable=SC2016 # a backtick is matched as text
@@ -211,7 +238,9 @@ mask_quotes() { # text -> global masked
 }
 mask_quotes "$t"
 t="${masked//$'\x01'/\"}"
-t="${t//$'\x02'/\\\\}"
+# Quoted, so every bash version puts both backslashes back.
+bs=\\\\
+t="${t//$'\x02'/"$bs"}"
 # `env -S'kill 1'` and `env --split-string='kill 1'` glue the quote to the option: split it off, so the
 # option is a word of its own and the command line behind it stands at a command position.
 t="${t//--split-string=/--split-string }"
@@ -226,15 +255,15 @@ t="${t//$'\r'/ }"; t="${t//$'\t'/ }"; t="${t//$'\n'/ ; }"
 t=" ${t}"
 
 # An encoded PowerShell command hides its verbs: decode what is cheap to decode
-# (UTF-16LE of ASCII text), and ask when it cannot be read. Eight base64 characters
+# (UTF-16LE), and ask when it cannot be read. Eight base64 characters
 # are enough for the shortest verb command, and step 1 admits the same length.
 unreadable=""
 enc_re='(powershell|pwsh)[^;|&]*[[:space:]]-e(nc[a-z]*|c)?[[:space:]]+([A-Za-z0-9+/=]{8,})'
 shopt -s nocasematch
 if [[ $cmd =~ $enc_re ]]; then
-  decoded="$(printf '%s' "${BASH_REMATCH[3]}" | base64 -d 2>/dev/null | tr -d '\000' 2>/dev/null || true)"
+  decoded="$(printf '%s' "${BASH_REMATCH[3]}" | base64 -d 2>/dev/null | iconv -c -f UTF-16LE -t UTF-8 2>/dev/null | tr -d '\000' 2>/dev/null || true)"
   if [ -n "$decoded" ]; then
-    decoded="${decoded,,}"
+    spaced "$decoded"; decoded="${plain,,}"
     t+=" ; ${decoded//$'\n'/ ; }"
   else
     unreadable="an encoded PowerShell command the guard cannot decode"
@@ -249,11 +278,11 @@ while [[ $t =~ $valopt_re ]]; do
   m="${BASH_REMATCH[0]}"
   t="${t/"$m"/"${m%-c }--c-value "}"
 done
-for w in -command -lc -c /c /k; do t="${t// $w / ; }"; done
+for w in -command -lc -c /c /k //c //k; do t="${t// $w / ; }"; done
 
 # --- step 3: classify every verb occurrence -------------------------------
 # Result: `named` (targets by number), `denies` / `asks` (reasons).
-named=(); denies=(); asks=()
+named=(); denies=(); asks=(); vars=()
 [ -z "$unreadable" ] || asks+=("$unreadable")
 
 # A process list in the call (Get-Process, a CIM/WMI query on processes) means a target held in a variable
@@ -261,7 +290,26 @@ named=(); denies=(); asks=()
 list_src=0
 list_re='(^|[^a-z0-9_-])(get-process|gps)([^a-z0-9_-]|$)|(get-ciminstance|gcim|get-wmiobject|gwmi)[^;|&]*process'
 if [[ $t =~ $list_re ]]; then list_src=1; fi
+at_run_time() { # reason: a target only known when the command runs, each once
+  local v
+  for v in ${vars[@]+"${vars[@]}"}; do [ "$v" != "$1" ] || return 0; done
+  vars+=("$1")
+}
+# shellcheck disable=SC2016 # `$`, `(` and the backtick are matched as text
+note_target() { # verb word: noted where the number is not written out
+  if [[ $2 == '$'* && $2 != *'$('* ]]; then at_run_time "$1 of a target held in a variable ($2)"
+  elif [[ $2 == *'$'* || $2 == *'('* || $2 == *'`'* || $2 =~ %[^%]+% ]]; then at_run_time "$1 of a target only known at run time ($2)"; fi
+}
+note_backticks() { # verb args: command substitution the tokens no longer show
+  [[ $2 != *'`'* ]] || at_run_time "$1 of a target only known at run time (backticks)"
+}
+# A pipeline or a file that hands the targets over as values.
+value_re='(^|[;&({])[[:space:]]*((echo|printf|cat|head|tail|get-content|gc|type|write-output)[[:space:]]|\$[a-z({])[^;&]*\|'
+xargs_re='xargs[^;|&]*([[:space:]]-a[[:space:]]|--arg-file|<)'
+value_fed=0
+if [[ $t =~ $value_re || $t =~ $xargs_re ]]; then value_fed=1; fi
 ask_var() { # reason: a target the guard cannot read
+  at_run_time "$1"
   if [ "$list_src" = 1 ]; then denies+=("$1, taken from a process list (targets chosen by a filter)"); else asks+=("$1"); fi
 }
 
@@ -276,13 +324,13 @@ tokenize() { # args -> global tok
 }
 
 classify_kill() { # verb pipeline args
-  local verb="$1" piped="$2" tk skip=0 seen=0 sig=0 count=0 found=()
+  local verb="$1" piped="$2" tk skip=0 seen=0 sig=0 count=0 found=() broad=""
   if [ "$piped" = 1 ]; then denies+=("'${verb}' fed by a pipeline (targets chosen by pattern)"); return; fi
   tokenize "$3"
   for tk in ${tok[@]+"${tok[@]}"}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     # The first dash word is the signal; a second one made of digits is a negative PID.
-    if [ "$seen" = 0 ] && [[ $tk == -* ]] && { [ "$sig" = 0 ] || ! [[ $tk =~ ^-[0-9]+$ ]]; }; then
+    if [ "$seen" = 0 ] && [[ $tk == -* ]] && { [ "$sig" = 0 ] || ! [[ $tk =~ ^-([0-9]+$|\$) ]]; }; then
       case "$tk" in
         -l*|-0) return ;;       # list signals / existence check: ends nothing
         -s|-n) skip=1 ;;
@@ -291,11 +339,15 @@ classify_kill() { # verb pipeline args
       continue
     fi
     seen=1
-    if [[ $tk == -* ]]; then denies+=("kill of a process group (${tk})"); return; fi
+    # Every target is noted; the first broad one is the reason, the rest is only read for that.
+    note_target "$verb" "$tk"
+    [ -z "$broad" ] || continue
     # shellcheck disable=SC2016 # `$(` is searched for as text
-    if [[ $tk == *'$('* || $tk == '('* ]]; then denies+=("kill of a computed target list (${tk})"); return; fi
-    if [ "$tk" = 0 ]; then denies+=("kill of a process group (0)"); return; fi
-    if [[ $tk == *[\*\?]* ]]; then denies+=("kill by pattern (${tk})"); return; fi
+    if [[ $tk == -* ]]; then broad="kill of a process group (${tk})"
+    elif [[ $tk == *'$('* || $tk == '('* ]]; then broad="kill of a computed target list (${tk})"
+    elif [ "$tk" = 0 ]; then broad="kill of a process group (0)"
+    elif [[ $tk == *[\*\?]* ]]; then broad="kill by pattern (${tk})"; fi
+    [ -z "$broad" ] || continue
     count=$((count + 1))
     if [[ $tk == '$'* ]]; then ask_var "kill of a target held in a variable (${tk})"; continue; fi
     # pskill and tskill take a name as well as a number; `\\host` names the machine.
@@ -305,12 +357,17 @@ classify_kill() { # verb pipeline args
     fi
     found+=("${verb} ${tk}")
   done
+  note_backticks "$verb" "$3"
+  # `kill -$pgid` alone reads as a signal, yet no other target is there.
+  if [ "$seen" = 0 ]; then for tk in ${tok[@]+"${tok[@]}"}; do note_target "$verb" "$tk"; done; fi
+  if [ -n "$broad" ]; then denies+=("$broad"); return; fi
   if [ "$count" = 0 ]; then asks+=("'${verb}' without a readable target"); return; fi
   named+=(${found[@]+"${found[@]}"})
 }
 
 classify_taskkill() { # args
   local tk i=0 count=0 target="" n
+  note_backticks taskkill "$1"
   tokenize "$1"
   n=${#tok[@]}
   while [ "$i" -lt "$n" ]; do
@@ -321,6 +378,11 @@ classify_taskkill() { # args
         i=$((i + 1)); target="${tok[$i]:-}"
         if [[ $target == *[\*\?]* ]]; then denies+=("taskkill by pattern (${target})"); return; fi
         count=$((count + 1))
+        # cmd writes a variable as `%name%` or, in a loop, `%%a`.
+        if [[ $tk != ?im ]]; then
+          if [[ $target == *%* ]]; then at_run_time "taskkill of a target only known at run time (${target})"
+          else note_target taskkill "$target"; fi
+        fi
         case "$tk" in
           /im|-im) denies+=("ending by name (taskkill ${target})") ;;
           *)
@@ -361,6 +423,10 @@ classify_stop_process() { # verb pipeline args
     esac
     if [ -n "$val" ]; then
       count=$((count + 1))
+      if [ "$kind" != name ]; then
+        IFS=, read -ra parts <<<"$val"
+        for v in "${parts[@]}"; do [ -z "$v" ] || note_target "$verb" "$v"; done
+      fi
       # shellcheck disable=SC2016 # `$(` and `$` are matched as text, not expanded
       case "$val" in
         '$('*|'('*) denies+=("${verb} of a computed target list"); return ;;
@@ -531,8 +597,12 @@ while [[ $rest =~ $verb_any ]]; do
   # shellcheck disable=SC2295 # $stmt_end is a pattern on purpose
   case "$tail_ch" in
     ' '|'') args="${after%%$stmt_end*}"; rest="${after_word:${#extra}+${#args}}"; advance "${extra}${args}" ;;
-    *) rest="${after_word:${#extra}-1}"; advance "${extra%?}" ;;
+    # Nothing behind the word: a negative offset would keep only the last character and hide later verbs.
+    *) rest="${after_word:${#extra} > 0 ? ${#extra} - 1 : 0}"; advance "${extra%?}" ;;
   esac
+  if [ "$piped" = 1 ] && [ "$value_fed" = 1 ] && [[ $verb == @(kill|pskill|tskill|taskkill|stop-process|spps) ]]; then
+    at_run_time "${verb} fed by a value only known at run time"
+  fi
   case "$verb" in
     killall|pkill|skill) classify_byname "$verb" "$args" ;;
     xkill) asks+=("xkill (ends the window you click)") ;;
@@ -544,19 +614,31 @@ while [[ $rest =~ $verb_any ]]; do
   esac
 done
 
-# A CIM / WMI query ended by Terminate: a filter on one process id is a target by number, every other query
+# A CIM / WMI query ended by Terminate, or removed where it reads Win32_Process:
+# a filter on one process id is a target by number, every other query
 # picks by name, command line or nothing at all.
 cim_end_re='invoke-(cim|wmi)method[^;|&]*terminate|\.terminate\('
-cim_src_re='get-ciminstance|gcim|get-wmiobject|gwmi|-query'
+# An object path (`Win32_Process.Handle='5'`) names the instance without a query.
+cim_obj_re='win32_process(\.handle)?[ _]*='
+cim_path_re="${cim_obj_re}"'[ _]*["'\'']*([0-9]+)([^0-9]|$)'
+cim_src_re="get-ciminstance|gcim|get-wmiobject|gwmi|-query|${cim_obj_re}"
+cim_rm_re='(^|[^a-z0-9_-])(remove-wmiobject|remove-ciminstance|rwmi|rcim)([^a-z0-9_-]|$)'
 cim_flt_re='-(filter|query)[[:space:]]+("[^"]*"|[^[:space:];|&)]+)'
 cim_pid_re='(^|[^a-z0-9_])(processid|handle)[[:space:]]*=[[:space:]]*([0-9]+)([^0-9]|$)'
 cim_mix_re='like|[ _](or|and)[ _]'
 cim_done=0
-if [[ $t =~ $cim_end_re && $t =~ $cim_src_re ]]; then
+cim_removed=0
+[[ $t == *win32_process* && $t =~ $cim_rm_re ]] && cim_removed=1
+[[ $t =~ $cim_obj_re && $t == *".delete("* ]] && cim_removed=1
+if [[ $t =~ $cim_src_re ]] && { [[ $t =~ $cim_end_re ]] || [ "$cim_removed" = 1 ]; }; then
   cim_done=1; cim_pid=""
   if [[ $t =~ $cim_flt_re ]]; then
     cim_flt="${BASH_REMATCH[2]}"
     if ! [[ $cim_flt =~ $cim_mix_re ]] && [[ $cim_flt =~ $cim_pid_re ]]; then cim_pid="${BASH_REMATCH[3]}"; fi
+  elif [[ $t =~ $cim_path_re ]]; then
+    # One instance only: a second path leaves the call without one number.
+    cim_pid="${BASH_REMATCH[2]}"
+    if [[ ${t#*"${BASH_REMATCH[0]}"} =~ $cim_obj_re ]]; then cim_pid=""; fi
   fi
   if [ -n "$cim_pid" ]; then
     named+=("cim process ${cim_pid}")
@@ -571,6 +653,12 @@ if [ "${#named[@]}${#denies[@]}${#asks[@]}" = "000" ] || [ "$list_src" = 1 ]; th
   # The CIM branch above judged its own Terminate; only a kill call beside it is left to find.
   if [ "$cim_done" = 1 ]; then code_re='\.kill\(|os\.killpg?'; fi
   if [[ $t =~ $code_re ]]; then ask_var "a process-ending call in inline code (${BASH_REMATCH[0]})"; fi
+fi
+
+# A query's filter inside double quotes is blanked in the searched text, so the command is read as well.
+filter_re='(processid|handle)[[:space:]]*=[[:space:]]*[\\"'\''+ _]*[$%(`]'
+if [ "${#denies[@]}" -gt 0 ] && [[ $t =~ $filter_re || ${cmd,,} =~ $filter_re ]]; then
+  at_run_time "a query for a process id only known at run time"
 fi
 
 # --- step 3b: the session's own processes pass -------------------------------
@@ -609,6 +697,8 @@ linux_verdicts() { # pid... -> global verdicts; 1 when the tree cannot be read
     done
   fi
   for p in "$@"; do
+    # The number of a thread signals the whole process.
+    linux_whole "$p"; p="$ls_whole"
     if ! linux_stat "$p"; then verdicts+=(gone); continue; fi
     if [[ $locked == *" $p "* ]]; then verdicts+=(locked); continue; fi
     v="foreign:$ls_start"; cur="$p"; start="$ls_start"
@@ -716,8 +806,14 @@ use_grants() { # pids with a valid grant of this session go to granted; the othe
 }
 is_granted() { local k; for k in ${granted[@]+"${granted[@]}"}; do [ "$k" != "$1" ] || return 0; done; return 1; }
 
-# Web session: a broad ending and a target the hook cannot read pass; only the numbers are judged below.
-if [ "$web" = 1 ]; then denies=(); asks=(); fi
+join() { local out="" x; for x in "$@"; do out+="${out:+; }${x}"; done; printf '%s' "$out"; }
+
+# Web session: a broad ending and a target the hook cannot read pass; only the numbers are judged below. A target
+# only known at run time does not pass: the number behind it cannot be checked against the session's own chain.
+if [ "$web" = 1 ]; then
+  [ "${#vars[@]}" = 0 ] || deny_with "Blocked: $(join "${vars[@]}"). A number only known when the command runs cannot be checked against this session's own Claude Code process and its ancestors. Name the process by its number, or end it by name or filter (pkill, killall, Stop-Process -Name), which passes here."
+  denies=(); asks=()
+fi
 
 if [ "${#denies[@]}" = 0 ] && [ "${#asks[@]}" = 0 ] && [ "${#named[@]}" -gt 0 ]; then
   tree_named=(); tree_pids=(); tree_first=(); tree_count=(); unread=()
@@ -725,6 +821,8 @@ if [ "${#denies[@]}" = 0 ] && [ "${#asks[@]}" = 0 ] && [ "${#named[@]}" -gt 0 ];
     p="${x##* }"
     # A target that is no number (`kill %1`) keeps the call denied; the numbers beside it are judged all the same.
     if ! [[ $p =~ ^[0-9]+$ ]]; then if [ "$web" = 0 ]; then unread+=("$x"); fi; continue; fi
+    # `kill 007` ends process 7, and /proc knows only that name.
+    p="${p#"${p%%[!0]*}"}"; p="${p:-0}"
     tree_named+=("$x"); tree_first+=("${#tree_pids[@]}"); tree_pids+=("$p"); n=1
     # Git Bash's `kill` takes the number of an MSYS process: its Windows number has to pass as well.
     if [ "$tool" = Bash ] && [[ $x == "kill "* ]] && read -r w 2>/dev/null <"/proc/$p/winpid"; then
@@ -768,7 +866,6 @@ if [ "${#denies[@]}" = 0 ] && [ "${#asks[@]}" = 0 ] && [ "${#named[@]}" -gt 0 ];
   fi
 fi
 
-join() { local out="" x; for x in "$@"; do out+="${out:+; }${x}"; done; printf '%s' "$out"; }
 if [ "${#denies[@]}" -gt 0 ]; then
   broad=1; detail="$(join "${denies[@]}")"
 elif [ "${#asks[@]}" -gt 0 ] || [ "${#named[@]}" -gt 0 ]; then

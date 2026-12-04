@@ -20,6 +20,15 @@ linux_stat() {
   { ls_ppid="${f[1]:-0}"; ls_flags="${f[6]:-0}"; ls_start="${f[19]:-}"; }
 }
 
+# shellcheck disable=SC2034 # the result is for the caller
+linux_whole() { # number -> ls_whole: the process it stands for, itself where it is no thread of another
+  local key value
+  ls_whole="$1"
+  while read -r key value; do
+    if [ "$key" = Tgid: ]; then ls_whole="$value"; break; fi
+  done 2>/dev/null <"/proc/$1/status" || true
+}
+
 msys_jumps() {
   local d p w pp
   local -A mwin=() mppid=()

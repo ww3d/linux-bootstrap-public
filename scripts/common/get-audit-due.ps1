@@ -46,7 +46,9 @@
 
 .PARAMETER Branch
     The default branch to count on. Defaults to what origin/HEAD points at,
-    else main, else master.
+    else a local main or master, else origin's main or master. Where the
+    checkout holds none of these (a single-branch clone) the run ends with
+    exit 1 and names the fetch that brings the branch in.
 
 .PARAMETER Json
     Serialize the answer as JSON instead of printing it.
@@ -115,10 +117,18 @@ elseif ($origin) { 'unknown (origin is no GitHub URL)' } else { 'unknown (no ori
 # Threshold, default branch and the merged-PR subject test, shared with get-audit-worklist.ps1.
 $settings = & (Join-Path $PSScriptRoot 'get-audit-settings.ps1') -Root $Root -Branch $Branch
 $Branch = $settings.Branch
-if (-not $Branch) { throw 'No default branch found (origin/HEAD, main, master); pass -Branch.' }
+# What brings a branch into a single-branch clone; a shallow one needs its history too, to count back to the audit.
+$fetchHint = {
+    param([string] $Name)
+    $deep = if ((& $git @('rev-parse', '--is-shallow-repository')).Line -contains 'true') { ' --unshallow' }
+    "git fetch$deep origin ${Name}:refs/remotes/origin/$Name"
+}
+if (-not $Branch) {
+    throw "No default branch found (origin/HEAD, main, master), as in a single-branch clone. 'git ls-remote --symref origin HEAD' names it; fetch it with '$(& $fetchHint '<name>')' and pass -Branch <name>."
+}
 # The local branch may lag or be absent in a checkout of another branch; origin's wins when it exists.
 $countRef = if ($settings.CountRef) { $settings.CountRef } else { $Branch }
-if ((& $git @('rev-parse', '--verify', '--quiet', $countRef)).Exit -ne 0) { throw "Branch '$Branch' not found." }
+if ((& $git @('rev-parse', '--verify', '--quiet', $countRef)).Exit -ne 0) { throw "Branch '$Branch' not found. A clone without it needs first: $(& $fetchHint $Branch)" }
 
 $condition = [System.Collections.Generic.List[pscustomobject]]::new()
 $add = {
@@ -181,7 +191,7 @@ if (-not $latest) {
         $split = & $splitPr (& $git @('log', '--first-parent', '--format=%s', "$sha..$countRef")).Line
         & $add 'c' ($split.Other -gt $threshold) `
             "$($split.Other) PRs since $($sha.Substring(0, 7)) (threshold $threshold), $($split.Sync.Count) playbook sync PRs not counted" `
-            "counted: squash commits with (#n) in the subject and merge commits 'Merge pull request #n', git log --first-parent $($sha.Substring(0, 7))..$Branch" `
+            "counted: squash commits with (#n) in the subject and merge commits 'Merge pull request #n', git log --first-parent $($sha.Substring(0, 7))..$($countRef -replace '^refs/(heads|remotes)/')" `
             $split.Sync
     }
 }

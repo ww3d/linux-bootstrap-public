@@ -106,6 +106,8 @@ if [ -r "/proc/$$/winpid" ] || [ -r "/proc/$$/stat" ]; then
   # With the probe child as root the test shell is its ancestor; Windows' System process (4) and init (1) are foreign.
   own_kill 'an ancestor of the session process is denied'  deny   Bash       "kill $$"                     "kill $$" \
     "${own_child_win:-$own_child}"
+  own_kill 'leading zeros name the same process'      deny   Bash       "kill 00$$"                   "kill 00$$" \
+    "${own_child_win:-$own_child}"
   if [ -n "$own_child_win" ]; then
     own_kill 'a foreign process is denied'                 deny   PowerShell 'Stop-Process -Id 4'          'stop-process 4'
     own_kill 'own and foreign: the reason names the foreign' deny PowerShell "Stop-Process -Id $own_child_win, 4" '4'
@@ -152,7 +154,36 @@ if [ -r "/proc/$$/winpid" ] || [ -r "/proc/$$/stat" ]; then
   web_kill 'web: Stop-Process by name passes'            allow PowerShell 'Stop-Process -Name sleep'
   web_kill 'web: taskkill by image name passes'          allow PowerShell 'taskkill /IM node.exe /F'
   web_kill 'web: a pipeline over a process list passes'  allow Bash       'pgrep sleep | xargs kill'
-  web_kill 'web: a target in a variable passes'          allow Bash       'kill $p'
+  web_kill 'web: a target in a variable is denied'       deny  Bash       'kill $p'                  "variable"
+  web_kill 'web: a PowerShell id in a variable is denied' deny PowerShell 'Stop-Process -Id $p'      "variable"
+  web_kill 'web: run-time number 1 is denied'                   deny  Bash       'kill $((p))' "cannot be checked"
+  web_kill 'web: run-time number 2 is denied'                   deny  Bash       'kill -9 -$pgid' "cannot be checked"
+  web_kill 'web: run-time number 3 is denied'                   deny  Bash       'kill -$pgid' "cannot be checked"
+  web_kill 'web: run-time number 4 is denied'                   deny  Bash       'kill 0 $p' "cannot be checked"
+  web_kill 'web: run-time number 5 is denied'                   deny  PowerShell 'Stop-Process -Id ($p)' "cannot be checked"
+  web_kill 'web: run-time number 6 is denied'                   deny  PowerShell 'Stop-Process -Id @($p)' "cannot be checked"
+  web_kill 'web: run-time number 7 is denied'                   deny  PowerShell '$p | Stop-Process' "cannot be checked"
+  web_kill 'web: run-time number 8 is denied'                   deny  PowerShell 'taskkill /PID %p% /F' "cannot be checked"
+  web_kill 'web: run-time number 9 is denied'                   deny  PowerShell 'wmic process where processid=$p delete' "cannot be checked"
+  web_kill 'web: run-time number 10 is denied'                  deny  PowerShell 'Get-CimInstance Win32_Process -Filter "ProcessId=$p" | Invoke-CimMethod -MethodName Terminate' "cannot be checked"
+  web_kill 'web: run-time number 11 is denied'                  deny  PowerShell 'Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)" | Invoke-CimMethod -MethodName Terminate' "cannot be checked"
+  web_kill 'web: run-time number 12 is denied'                  deny  Bash       'kill $(cat pidfile)' "cannot be checked"
+  web_kill 'web: run-time number 13 is denied'                  deny  Bash       'kill `cat pidfile`' "cannot be checked"
+  web_kill 'web: run-time number 14 is denied'                  deny  Bash       'kill $(< pidfile)' "cannot be checked"
+  web_kill 'web: run-time number 15 is denied'                  deny  Bash       'kill $(pgrep node)' "cannot be checked"
+  web_kill 'web: run-time number 16 is denied'                  deny  PowerShell 'Stop-Process -Id (Get-Content pid.txt)' "cannot be checked"
+  web_kill 'web: run-time number 17 is denied'                  deny  PowerShell 'Get-Content pid.txt | Stop-Process' "cannot be checked"
+  web_kill 'web: run-time number 18 is denied'                  deny  Bash       'echo $PPID | xargs kill' "cannot be checked"
+  web_kill 'web: run-time number 19 is denied'                  deny  Bash       'cat pidfile | xargs kill -9' "cannot be checked"
+  web_kill 'web: run-time number 20 is denied'                  deny  Bash       'xargs kill < pidfile' "cannot be checked"
+  web_kill 'web: name lookup pipeline 1 passes'                 allow Bash       'pgrep node | xargs kill'
+  web_kill 'web: name lookup pipeline 2 passes'                 allow Bash       'ps aux | grep node | awk '\''{print $2}'\'' | xargs kill'
+  web_kill 'web: a cmd loop target is denied'            deny  Bash       'taskkill /PID %%a /F'  "cannot be checked"
+  web_kill 'web: a single percent loop target is denied' deny  Bash       'taskkill /PID %a /F'   "cannot be checked"
+  web_kill 'web: a cmd argument as target is denied'     deny  Bash       'taskkill /F /PID %~1'  "cannot be checked"
+  web_kill 'web: a quoted cmd loop target is denied'     deny  Bash       'cmd /c "for /f "tokens=2" %a in (pids.txt) do taskkill /PID %a /F"' "cannot be checked"
+  web_kill 'web: an object path in a variable is denied' deny  PowerShell "Remove-WmiObject -Path \"Win32_Process.Handle='\$p'\""  "cannot be checked"
+  web_kill 'web: a name held in a variable passes'       allow Bash       'pkill $n'
   web_kill 'web: a number and a name: the number is judged' deny Bash     "pkill sleep; kill $$"    "$$"
   web_kill 'web: a target that is no number beside an own number passes' allow Bash "kill %1 $own_child"
   web_kill 'web: an unreadable tree passes nothing by number' deny Bash   "kill $own_child"        "could not be read" none
@@ -168,6 +199,26 @@ if [ -r "/proc/$$/winpid" ] || [ -r "/proc/$$/stat" ]; then
       web_kill 'web: the parent of the root process is denied' deny PowerShell "Stop-Process -Id $web_outer" "ancestors" "$web_inner"
     else
       printf '  skip %-52s %s\n' 'web: the parent of the root process' 'the probe chain did not start'
+    fi
+  else
+    # A thread number stands for its process. The root is a process with threads that this case starts and that ends
+    # by itself; the guard is only asked.
+    web_tid=""
+    if command -v node >/dev/null 2>&1; then
+      node -e 'setTimeout(() => {}, 20000)' >/dev/null 2>&1 &
+      web_threaded=$!
+      for _ in $(seq 1 100); do
+        for web_task in "/proc/$web_threaded/task/"[0-9]*; do
+          [ "${web_task##*/}" = "$web_threaded" ] || web_tid="${web_task##*/}"
+        done
+        [ -z "$web_tid" ] || break
+        sleep 0.1
+      done
+    fi
+    if [ -n "$web_tid" ]; then
+      web_kill 'web: a thread number of the session process is denied' deny Bash "kill $web_tid" "own Claude Code process" "$web_threaded"
+    else
+      printf '  skip %-52s %s\n' 'web: a thread number of the session process' 'no process with threads (node)'
     fi
   fi
   web_kill 'web: a grant is still never self-granted'    deny  Bash       'bash .claude/hooks/lib/grant-kill.sh --pid 5 --session k' "never grants"

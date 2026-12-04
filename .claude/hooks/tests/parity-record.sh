@@ -40,7 +40,8 @@ if [ -n "$gate" ] && [ -d "$gate/claude-rule-gate" ]; then PATH="$own" cp -R "$g
 } > "$box/env"
 if [ -n "${PARITY_COMPARE:-}" ]; then
   boxes=("$PARITY_CORPUS"/*/); part="${PARITY_PART:-1/1}"
-  if ((${#boxes[@]} % ${part#*/} == ${part%/*} - 1)); then PATH="$PARITY_PATH" "$BASH" "$PARITY_COMPARE" "$box" < /dev/null
+  # A call under PARITY_NO_COUNTERPART breaks a program that only the bash hooks start: it counts as skipped.
+  if [ -z "${PARITY_NO_COUNTERPART:-}" ] && ((${#boxes[@]} % ${part#*/} == ${part%/*} - 1)); then PATH="$PARITY_PATH" "$BASH" "$PARITY_COMPARE" "$box" < /dev/null
   else : > "$box/skipped"; fi
 fi
 exec "$BASH" "$PARITY_REAL/$name" "$@" < "$box/input"

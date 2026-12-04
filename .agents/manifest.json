@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "38.4.1",
-  "playbookCommit": "49cd8b3dd79a7eebe623cff67870300841cc077c",
+  "playbookVersion": "39.2.0",
+  "playbookCommit": "e25a9b591340ed301ef1b6e4551d4675e0cf3079",
   "stacks": [
     "other"
   ],
@@ -35,7 +35,7 @@
       "kind": "mirror"
     },
     ".agents/rules/controller.md": {
-      "blob": "4a7ecb18fa5f5556ab70f378134cf032e2dc3472",
+      "blob": "3fc3762450f9205dc06b95a7c489b37a5c6c70b2",
       "kind": "mirror"
     },
     ".agents/rules/docs.md": {
@@ -47,11 +47,11 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "1416bbfce09b01f279150d064c6f3a5cc9d95d39",
+      "blob": "f8a57f1464dbab7f145ee7d78335ed593595ed47",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "286e2ee30497aa6f3fc6b4520310c24a1e91788c",
+      "blob": "1f62180c14465e5300c7afcb705e82c21ee5449a",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
@@ -91,19 +91,19 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/SHA256SUMS": {
-      "blob": "f592b872c834d0e3d888665cee31278e70a754dc",
+      "blob": "25d59c7686ffba255b81202df88713f2d2dd1c8f",
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "a8fdfda1c7824e3986f12c42b9abb7a1305a6c6c",
+      "blob": "1cac385c6cb864bab53f6846e112f5a93fd17401",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb-hook": {
-      "blob": "822c8337f22844a45aba096fe3e7a2c95bdc5fea",
+      "blob": "adc08ef230d33fe3ab734ca789e0fdd8cbf45949",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb-hook.exe": {
-      "blob": "3478382d9f1083d0996f5921751b1f5de056b7bc",
+      "blob": "d5d68aa64dce7ac3e95dbffeb23c6066d63163a5",
       "kind": "mirror"
     },
     ".claude/hooks/block-announce-end.sh": {
@@ -111,7 +111,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/guard-kill.sh": {
-      "blob": "fe0fd471ed5827cff055831ac7b61966ef97c859",
+      "blob": "0837add17626619c5a7192e5f28b40f3897d9fb2",
       "kind": "mirror"
     },
     ".claude/hooks/guard-shared-tmp.sh": {
@@ -150,8 +150,24 @@
       "blob": "40e14f00aeb4a74ca65271b517b2217bc854173d",
       "kind": "mirror"
     },
+    ".claude/hooks/lib/heredoc-flow.sh": {
+      "blob": "f5d24aec0b0be5a897a5076136a93ccdd331b4ed",
+      "kind": "mirror"
+    },
+    ".claude/hooks/lib/heredoc-grammar.sh": {
+      "blob": "00f4808c33334a1bb34e6afb3b88d72ba5bee47b",
+      "kind": "mirror"
+    },
+    ".claude/hooks/lib/heredoc-kill.sh": {
+      "blob": "cfe6db2f454cfeffdebcfd1bdb849d842cca6e91",
+      "kind": "mirror"
+    },
+    ".claude/hooks/lib/heredoc-programs.sh": {
+      "blob": "ffbd166c03cd0c958abcb8ad2cdb9439af191d4b",
+      "kind": "mirror"
+    },
     ".claude/hooks/lib/heredoc.sh": {
-      "blob": "99bb23e1576c1af4087c63d5ed2817c4117381b3",
+      "blob": "6963dc0b89bff8851634027be98721b8455ae720",
       "kind": "mirror"
     },
     ".claude/hooks/lib/inbox-wake.sh": {
@@ -179,7 +195,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/proc.sh": {
-      "blob": "7f9401002802a0669c035594c602d1c0b0c3e87b",
+      "blob": "f00a5e6aa9c71d06bce64a16c1815ef39b439f25",
       "kind": "mirror"
     },
     ".claude/hooks/lib/resolve.sh": {
@@ -275,7 +291,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/budgets.tsv": {
-      "blob": "fd5bfd2c694a3b09d2598322a34f49e68ce23b1c",
+      "blob": "54d23cf3d093fd3b7a35f4c93d1784fa6259b39a",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/.shellcheckrc": {
@@ -359,7 +375,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-kill-commands.sh": {
-      "blob": "d996a75e5d651ef6254c94c6a57efb07a2593b8a",
+      "blob": "f2746ea44be483e35fd68773d11ef1cd5b40cb87",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-kill-grant-clones.sh": {
@@ -367,11 +383,11 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-kill-grant.sh": {
-      "blob": "113291604e7e6a34fafaf74b19bdb21252cf76d7",
+      "blob": "19381d9b9337bb8b4bfd8d235c2089c44cae0f75",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-kill-session.sh": {
-      "blob": "eff58bf947bd2d333c8f7c24e31fe6ab3fe62464",
+      "blob": "31957f33d96165a9923a0d73b0412ecea8c55cf1",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-kill-timing.sh": {
@@ -383,7 +399,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/guard-shared-tmp.sh": {
-      "blob": "d932b60e45d9aa750990b813dcc8cd764ba46bac",
+      "blob": "8370d4d9c1ed1cf4911678432009d587b079f119",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/harness-parity.sh": {
@@ -655,7 +671,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/hook-paths.sh": {
-      "blob": "b0c3eca07376d5e560c811ed62ae75bbdf5ee1ea",
+      "blob": "5c645322b088eb7cc34c3800d431488bf3107b43",
       "kind": "mirror"
     },
     ".claude/hooks/tests/json.sh": {
@@ -678,28 +694,32 @@
       "blob": "487752a786ba39d2c36790eedac6d84044f09116",
       "kind": "mirror"
     },
+    ".claude/hooks/tests/parity-own-tree.sh": {
+      "blob": "405db0790d11a233eb1a7bf1c91553e760e3628c",
+      "kind": "mirror"
+    },
     ".claude/hooks/tests/parity-parsers.sh": {
-      "blob": "37f0d815d128af3b00bd17e85171fdf0395f68bb",
+      "blob": "2b8acde038085ed0e68d6e8fdd8fc10a206be811",
       "kind": "mirror"
     },
     ".claude/hooks/tests/parity-record.sh": {
-      "blob": "2162a28288907baa9b2666398f6fcb7a4846462a",
+      "blob": "6a91c9f771d34ffb9bae5db83f407b6f89096990",
       "kind": "mirror"
     },
     ".claude/hooks/tests/parity-replay.sh": {
-      "blob": "4ff63c5fafb66aafdf2e4a681888b0caf4e6eaf4",
+      "blob": "fb38ca903ef165f90f823f6b41355044309b21d9",
       "kind": "mirror"
     },
     ".claude/hooks/tests/parity.sh": {
-      "blob": "cf53ef922ea11409565a079a7e8f64a9639134cd",
+      "blob": "adf2ab35a31944ea82dc37ebd82bc051c82e3404",
       "kind": "mirror"
     },
     ".claude/hooks/tests/parsers-extra.txt": {
-      "blob": "4cdcb7b77741244c23187d0c81a0c6cbd369fbe2",
+      "blob": "db3c07c3a62d9660f8f62fa1a6a4e831364e5254",
       "kind": "mirror"
     },
     ".claude/hooks/tests/replay-tmp-guard.sh": {
-      "blob": "98120b339487e8a39d16bc3cf0547a41310d3607",
+      "blob": "7d10eb81b02d62f3a78cc760b71bcd840c6e828a",
       "kind": "mirror"
     },
     ".claude/hooks/tests/require-rule-read-review-post-setup.sh": {
@@ -771,7 +791,7 @@
       "kind": "mirror"
     },
     ".claude/skills/dev-task/SKILL.md": {
-      "blob": "95c1c0e55e2da2b842f2602f0d77c1cd54bbea4a",
+      "blob": "dcf35ab109f43a2c97864027e91060a35637763f",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/SKILL.md": {
@@ -819,7 +839,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "e218bea9b16de9b79f59c4864ac292e5906a3f7c",
+      "blob": "63a470c89d328de66093384a96177860deba6d38",
       "kind": "mirror"
     },
     "scripts/common/check-claudemd-remains.ps1": {
@@ -855,11 +875,11 @@
       "kind": "mirror"
     },
     "scripts/common/get-audit-due.ps1": {
-      "blob": "ad5ae73f0bdfd7a911485ac36acb05cccde7ceef",
+      "blob": "e81634f4d40d1fe23c88b3648e3772050fd69282",
       "kind": "mirror"
     },
     "scripts/common/get-audit-settings.ps1": {
-      "blob": "6c4a27967c5b2e08d6478191a071a2a15e61f967",
+      "blob": "54ce98d70d065710459ee2a6706ccefcef37b773",
       "kind": "mirror"
     },
     "scripts/common/get-audit-worklist.ps1": {
@@ -963,7 +983,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "f54ac4fa493d318c53b32986002f9b9e835cd4f6",
+      "blob": "d4b48fb87e99e1a6621d87510b0209728d2257c1",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {
@@ -971,7 +991,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-pr-form.ps1": {
-      "blob": "9fc1232c96db211b3358ca4e604e0254096a8c12",
+      "blob": "84b4e936232cd051edf11de3a870ec1463566ae8",
       "kind": "mirror"
     },
     "scripts/common/test-pure-catch-up.ps1": {

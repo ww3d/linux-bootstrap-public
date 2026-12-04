@@ -105,6 +105,21 @@ chk_kill 'by name: taskkill /IM'               deny  Bash       'taskkill /IM rc
 chk_kill 'by name: Stop-Process -Name'         deny  PowerShell 'Stop-Process -Name rc'                      'rc'
 chk_kill 'by name: pkill'                      deny  Bash       'pkill rc'                                   'rc'
 chk_kill 'by name: killall'                    deny  Bash       'killall rc'                                 'rc'
+chk_kill 'a no-break space parts words'          deny  PowerShell $'Get-Date;\xc2\xa0Stop-Process -Name rc'  'rc'
+chk_kill 'an em space parts words too'           deny  Bash       $'echo x;\xe2\x80\x83pkill rc'            'rc'
+# a wide blank inside the payload, and between the flag and the payload
+enc_wide="$(printf 'Get-Date;\xc2\xa0Stop-Process -Name rc' | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+chk_kill 'a wide blank inside an encoded command' deny Bash       "pwsh -e $enc_wide"                          'rc'
+# U+3000 reads right only where the payload is decoded as UTF-16, not by dropping its null bytes
+enc_ideo="$(printf 'Get-Date;\xe3\x80\x80Stop-Process -Name rc' | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+chk_kill 'an ideographic space inside it too'    deny  Bash       "pwsh -e $enc_ideo"                          'rc'
+chk_kill 'a group held in a variable'            deny  Bash       'kill -9 -$pgid'                             'process group'
+chk_kill 'a group behind the end of options'     deny  Bash       'kill -- -$pgid'                             'process group'
+chk_kill 'a group in a braced variable'          deny  Bash       'kill -9 -${pgid}'                           'process group'
+enc_rc="$(printf 'Stop-Process -Name rc' | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+chk_kill 'a wide blank before the payload'       deny  Bash       "powershell -enc"$'\xc2\xa0'"$enc_rc"        'rc'
+chk_kill 'an ideographic space before it too'    deny  Bash       "pwsh -EncodedCommand"$'\xe3\x80\x80'"$enc_rc" 'rc'
+chk_kill 'by name: behind a skipped redirect'  deny  Bash       '(pkill) 2>xkillab; pkill y'                 'pkill y'
 chk_kill 'by name: skill'                      deny  Bash       'skill rc'                                   'rc'
 chk_kill 'by name: pskill'                     deny  Bash       'pskill notepad'                             'notepad'
 chk_kill 'by name: Stop-Process -Name, a list' deny  PowerShell 'Stop-Process -Name a,b'
@@ -134,6 +149,24 @@ chk_kill 'C: Get-WmiObject, name, .Terminate()' deny PowerShell "(Get-WmiObject 
 chk_kill 'C: Get-CimInstance, no filter'       deny  PowerShell 'Get-CimInstance Win32_Process | Invoke-CimMethod -MethodName Terminate'
 chk_kill 'C: nested in powershell -Command'    deny  Bash       'powershell -Command "Get-WmiObject Win32_Process | ForEach-Object { $_.Terminate() }"'
 chk_kill 'C: a query by name'                  deny  PowerShell 'Invoke-CimMethod -Query "select * from win32_process where name = '"'"'rc.exe'"'"'" -MethodName Terminate'
+chk_kill 'C: removed through WMI'                  deny  PowerShell "Get-WmiObject Win32_Process -Filter \"Name='node.exe'\" | Remove-WmiObject" 'one process id'
+chk_kill 'C: removed through CIM'                  deny  PowerShell 'Get-CimInstance Win32_Process | Remove-CimInstance'  'one process id'
+chk_kill 'C: removed through the short aliases'    deny  PowerShell 'gcim Win32_Process | rcim'                           'one process id'
+chk_kill 'C: another class removed passes'         allow PowerShell 'Get-CimInstance Win32_UserProfile | Remove-CimInstance'
+chk_kill 'a cmd loop with taskkill behind do'      deny  Bash       'cmd /c "for /f %a in (pids.txt) do taskkill /PID %a /F"'  'taskkill'
+chk_kill 'a cmd loop with a quiet taskkill'        deny  Bash       'cmd /c "for /f %a in (pids.txt) do @taskkill /PID %a /F"' 'taskkill'
+chk_kill 'C: removed by its object path'           deny  PowerShell "Remove-WmiObject -Path \"Win32_Process.Handle='1234'\""  '1234'
+chk_kill 'C: removed by its full object path'      deny  PowerShell "rwmi -Path '\\\\.\\root\\cimv2:Win32_Process.Handle=\"1234\"'"   '1234'
+chk_kill 'C: deleted through the wmi accelerator'    deny  PowerShell "([wmi]\"Win32_Process.Handle='1234'\").Delete()"                  '1234'
+chk_kill 'C: a service path removed passes'        allow PowerShell "Remove-WmiObject -Path \"Win32_Service.Name='x'\""
+chk_kill 'C: two object paths'                     deny  PowerShell "rwmi -Path 'Win32_Process.Handle=5'; rwmi -Path 'Win32_Process.Handle=6'" 'one process id'
+chk_kill 'a cmd loop with quotes of its own'       deny  Bash       'cmd /c "for /f "tokens=2" %a in (pids.txt) do taskkill /PID %a /F"'        'taskkill'
+chk_kill 'a cmd loop with a quoted command list'   deny  Bash       'cmd /c "for /f "tokens=2" %a in ('"'"'tasklist ^| findstr node'"'"') do taskkill /PID %a /F"' 'taskkill'
+chk_kill 'a quoted cmd loop behind another loop'   deny  Bash       'cmd /c "for /f "tokens=1" %a in (a.txt) do echo %a & for /f "tokens=2" %b in (pids.txt) do taskkill /PID %b /F"' 'taskkill'
+chk_kill 'a quoted cmd loop behind a text with do'  deny  PowerShell 'Write-Host "(x) do y"; cmd /c "for /f "tokens=2" %a in (pids.txt) do taskkill /PID %a /F"' 'taskkill'
+chk_kill 'cmd with two slashes, quoted command'    deny  Bash       'cmd //c "taskkill /IM node.exe /F"'                                          'node.exe'
+chk_kill 'cmd.exe with two slashes, bare command'  deny  Bash       'cmd.exe //c taskkill /IM node.exe /F'                                        'node.exe'
+chk_kill 'taskkill with two slashes by number'     deny  Bash       'taskkill //PID 1234 //F'                                                     '1234'
 chk_kill 'C: a filter on one process id is denied'  deny   PowerShell 'Get-CimInstance Win32_Process -Filter "ProcessId=3568" | Invoke-CimMethod -MethodName Terminate' '3568'
 chk_kill 'C: WMI, one process id is denied'         deny   PowerShell '(Get-WmiObject Win32_Process -Filter "ProcessId=3568").Terminate()' '3568'
 chk_kill 'C: wmic, one process id is denied'        deny   Bash       'wmic process where processid=3568 call terminate' '3568'
@@ -163,7 +196,7 @@ chk_kill 'a heredoc after a continued data line'   allow Bash       "cat \\
 <<'EOF'
 pkill node
 EOF"
-# An operator inside quotes or a comment opens no heredoc; an assignment before a heredoc to cat runs nothing.
+# An operator inside quotes or a comment opens no heredoc; an assignment keeps the body.
 chk_kill 'a quoted <<EOF opens no heredoc'          deny  Bash       "echo '<<EOF'
 pkill node
 EOF"
@@ -173,16 +206,21 @@ EOF"
 chk_kill 'a <<EOF in "...$(...)" opens no heredoc' deny  Bash       "echo \"x <<EOF \$(pwd)\"
 pkill node
 EOF"
-chk_kill 'an assignment before a heredoc to cat'    allow Bash       "n=1; cat >> m.sh <<'EOF'
+chk_kill 'an assignment beside a heredoc keeps it'    deny  Bash       "n=1; cat >> m.sh <<'EOF'
 pkill node
 EOF"
-# Without lib/heredoc.sh no body is stripped: the same heredoc then counts as code (a false block, no missed kill).
+# Without lib/heredoc-kill.sh no body is stripped: the same heredoc then counts as code (a false block, no missed kill).
 gk_nolib="$fix/gk-nolib"; mkdir -p "$gk_nolib/lib"
 cp "$guard" "$gk_nolib/"; cp "$hooks/lib/stdin.sh" "$hooks/lib/proc.sh" "$gk_nolib/lib/"
-guard="$gk_nolib/guard-kill.sh" chk_kill 'without lib/heredoc.sh a body stays code' deny Bash "cat <<'EOF'
+guard="$gk_nolib/guard-kill.sh" chk_kill 'without lib/heredoc-kill.sh a body stays code' deny Bash "cat <<'EOF'
 pkill node
 EOF"
-# a body stays text only where every command outside the bodies is a listed one (ww3d/playbook#511)
+# The review gate reads lib/heredoc.sh and passes this shape; here gh beside the written file keeps the body.
+chk_kill 'a body file by cat, posted with --body-file' deny  Bash "cat > b.md <<'EOF'
+pkill node
+EOF
+gh pr review 5 -R o/r --approve --body-file b.md"
+# a body stays text only where it goes to data alone (ww3d/playbook#511, #734)
 chk_kill 'a heredoc whose pipe goes on after the end word' deny Bash 'cat <<EOF |
 pkill node
 EOF
@@ -195,7 +233,289 @@ EOF"
 chk_kill 'a shell on a later line keeps the body code' deny Bash "cat <<'EOF' > n.md
 pkill node
 EOF
+bash n.md"
+# Each body is judged by where it goes (ww3d/playbook#734): a command that has nothing to do with it does not count.
+chk_kill 'a shell beside a written body keeps it'   deny  Bash "cat <<'EOF' > n.md
+pkill node
+EOF
 bash x.sh"
+chk_kill 'rm beside a written body'                allow Bash       "cat > x.rs <<'EOF'
+pkill node
+EOF
+rm x.new"
+# A body that a later command of the call can fetch without naming the file as it stands.
+chk_kill 'a body kept in a git object'                  deny  Bash 'cat <<EOF | git hash-object -w --stdin
+pkill node
+EOF
+git cat-file -p 3f2b | bash'
+chk_kill 'a body kept in a commit message'              deny  Bash 'git commit --allow-empty -F - <<EOF
+pkill node
+EOF
+git log -1 | bash'
+chk_kill 'a body kept in a gh variable'                 deny  Bash 'gh variable set x <<EOF
+pkill node
+EOF
+gh variable get x | bash'
+chk_kill 'a written file fetched through a stash'       deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+git add -A; git stash; git stash show -p | bash'
+chk_kill 'a written file named by an escape'            deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+bash $'\''\x611'\'''
+chk_kill 'a written file named inside a string'         deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+bash -c '\''bash "a"1'\'''
+chk_kill 'a written file named by a variable in a string' deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+eval '\''bash a${x}1'\'''
+chk_kill 'a written file matched inside a string'       deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+sh -c '\''sh a?'\'''
+chk_kill 'a written file run by a pager variable'       deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+git_pager='\''sh a1'\'' git log'
+chk_kill 'a written file run by an exported pager'      deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+export git_pager='\''sh a1'\''; git log'
+chk_kill 'a written file run by a rebase step'          deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+git rebase -x '\''sh a1'\'''
+chk_kill 'a written file run by a bisect'               deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+git bisect run sh a1'
+chk_kill 'a written file run in submodules'             deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+git submodule foreach '\''sh a1'\'''
+chk_kill 'a written file run by a config variable'      deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+git --config-env=alias.y=x y a1'
+chk_kill 'a shell inside a substitution reads the body' deny  Bash 'cat <<EOF | echo "$(bash)"
+pkill node
+EOF
+:'
+chk_kill 'a shell inside a substitution of a block'     deny  Bash '{ echo "$(bash)"; } <<EOF
+pkill node
+EOF
+:'
+chk_kill 'a written file fed into nested blocks'        deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+{ { bash; }; } < a1'
+chk_kill 'a written file piped to a substituted shell'  deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+cat a1 | echo "$(bash)"'
+chk_kill 'a commit message run from the git folder'     deny  Bash 'git commit -F - <<EOF
+pkill node
+EOF
+bash .git/COMMIT_EDITMSG'
+chk_kill 'a commit message written out by log'          deny  Bash 'git commit -F - <<EOF
+pkill node
+EOF
+git log -1 --output=f1; bash f1'
+chk_kill 'a release asset fetched back'                 deny  Bash 'gh release upload v1 - <<EOF
+pkill node
+EOF
+gh release download v1 -O f1; bash f1'
+chk_kill 'a body that becomes a folder name'            deny  Bash 'mkdir "$(cat <<EOF
+pkill node
+EOF
+)"; ls | bash'
+chk_kill 'a written file named by a list for xargs'     deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+ls | xargs sh'
+chk_kill 'a written file taken for a listed name'       deny  Bash 'cat <<EOF > cat
+pkill node
+EOF
+PATH=.:$PATH cat </dev/null'
+chk_kill 'a written file taken for a git subcommand'    deny  Bash 'cat <<EOF > git-x
+pkill node
+EOF
+git --exec-path=. x'
+chk_kill 'an array index run by test'                   deny  Bash 'cat <<EOF | [ -v '\''a[$(bash)]'\'' ]
+pkill node
+EOF
+:'
+chk_kill 'an array index run by printf'                 deny  Bash 'cat <<EOF | printf -v '\''a[$(bash)]'\'' x
+pkill node
+EOF
+:'
+chk_kill 'a makefile run without its name'              deny  Bash "cat <<'EOF' > Makefile
+pkill node
+EOF
+make"
+chk_kill 'a shell start file read by a shell'           deny  Bash "cat <<'EOF' > .bashrc
+pkill node
+EOF
+HOME=. bash -ic true"
+chk_kill 'a listing run by a wrapped shell'             deny  Bash "cat <<'EOF' > t.sh
+pkill node
+EOF
+find . -type f | env bash"
+chk_kill 'a listing run through the input'              deny  Bash "cat <<'EOF' > x.sh
+pkill node
+EOF
+ls | . /dev/stdin"
+chk_kill 'a copy by a pattern'                          deny  Bash "cat <<'EOF' > x.sh
+pkill node
+EOF
+cat x.s* > y; bash y"
+chk_kill 'a copy through a substitution'                deny  Bash "cat <<'EOF' > x.sh
+pkill node
+EOF
+echo \"\$(cat x.sh)\" | tee y; bash y"
+chk_kill 'a written git hook'                           deny  Bash "cat <<'EOF' > .git/hooks/pre-commit
+pkill node
+EOF
+git commit -m x"
+chk_kill 'a hook copied into place'                     deny  Bash "cat <<'EOF' > t
+pkill node
+EOF
+cp t .git/hooks/pre-push; git push"
+chk_kill 'a harmless name behind a path'                deny  Bash "cat <<'EOF' > rm
+pkill node
+EOF
+./rm y"
+# Every command of the call counts, in whatever order: only harmless programs or a git or gh that keeps the body.
+chk_kill 'git in a folder with a written config'        deny  Bash "cat <<'EOF' >> d/config
+pkill node
+EOF
+cd d && git w"
+chk_kill 'git before the body in a loop'                deny  Bash "for i in 1 2; do git -C d w; cat <<'EOF' >> d/config
+pkill node
+EOF
+done"
+chk_kill 'git in the background beside the body'        deny  Bash "(sleep 1; git -C d w) & cat <<'EOF' > d/config
+pkill node
+EOF"
+chk_kill 'git in a function called after the body'      deny  Bash "f() { git w; }; cat <<'EOF' > config
+pkill node
+EOF
+f"
+chk_kill 'git with a folder option'                     deny  Bash "cat <<'EOF' > d/config
+pkill node
+EOF
+git -C d w"
+chk_kill 'an exported git folder'                       deny  Bash "cat <<'EOF' > d/config
+pkill node
+EOF
+export GIT_DIR=d; git w"
+chk_kill 'a plain assignment beside the body'           deny  Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+HOME=.; ls"
+chk_kill 'an assignment before a reader'                deny  Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+PATH=. tail -5 x.md"
+chk_kill 'a reader without the assignment is data'      allow Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+tail -5 x.md"
+chk_kill 'a loader variable before a reader'            deny  Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+ls | LD_PRELOAD=./x.so tail -5"
+chk_kill 'a printf into a variable beside the body'     deny  Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+printf -v n x"
+# GNU sort takes every unique cut of a long option: `--co` is `--compress-program`.
+chk_kill 'a sort that runs a program, its option cut short' deny  Bash "cat <<'EOF' > x
+pkill node
+EOF
+sort -S 1 --co=sh x n"
+chk_kill 'a sort that runs a program'                   deny  Bash "cat <<'EOF' > x.sh
+pkill node
+EOF
+sort --compress-program=./x.sh y"
+chk_kill 'a copy onto the name of a listed program'     deny  Bash "cat <<'EOF' > x
+pkill node
+EOF
+cp x ~/bin/ls; ls"
+chk_kill 'a written file in place of a reader'          deny  Bash "cat <<'EOF' > ~/bin/cat
+pkill node
+EOF
+cat y"
+chk_kill 'a written file run behind a path'             deny  Bash "cat <<'EOF' > ./ls
+pkill node
+EOF
+./ls"
+chk_kill 'moving a written file about is data'          allow Bash "mkdir -p d && cat <<'EOF' > d/f
+pkill node
+EOF
+cp d/f g; mv g h; touch i; ls"
+chk_kill 'a message kept by git alone is data'          allow Bash "git commit -F - <<'EOF'
+pkill node
+EOF"
+chk_kill 'git with an option before the subcommand'     deny  Bash "git -C d commit -F - <<'EOF'
+pkill node
+EOF"
+chk_kill 'an assignment before the git that keeps it'   deny  Bash "GIT_DIR=d git commit -F - <<'EOF'
+pkill node
+EOF"
+chk_kill 'a written file with the name of a command'    deny  Bash "cat <<'EOF' > bin/rm
+pkill node
+EOF
+rm a"
+chk_kill 'a reader beside a written body is data'      allow Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+grep -c a x.md"
+chk_kill 'only listed commands beside a written body'   allow Bash "cat <<'EOF' > x.md
+pkill node
+EOF
+ls; rm x.md"
+chk_kill 'a push beside a stored message keeps it'         deny  Bash "git commit -F - <<'EOF'
+pkill node
+EOF
+git push 2>&1 | tail -3"
+chk_kill 'a stored message run through a listing'       deny  Bash "git commit -F - <<'EOF'
+pkill node
+EOF
+find . -type f | env bash"
+chk_kill 'an operator inside a double-quoted text'      deny  Bash 'echo "a
+<<EOF"
+pkill node
+EOF'
+chk_kill 'an operator inside a single-quoted text'      deny  Bash 'echo '\''a
+<<EOF'\''
+pkill node
+EOF'
+chk_kill 'an operator inside a text behind a substitution' deny Bash 'echo "$(date) a
+$x <<EOF"
+pkill node
+EOF'
+chk_kill 'a commit beside a written body keeps it'    deny  Bash 'git commit -m "$(cat <<'\''EOF'\''
+it'\''s
+EOF
+)"
+cat <<'\''EOF'\'' > n
+pkill node
+EOF'
+chk_kill 'a written file read two blocks down'          deny  Bash 'cat <<EOF > a1
+pkill node
+EOF
+{ { source /dev/stdin; }; } < a1'
+chk_kill 'a heredoc as the command itself'         deny  Bash       '$(cat <<EOF)
+pkill node
+EOF'
+chk_kill 'a written heredoc run by an unknown name' deny Bash       'cat <<EOF > $f
+pkill node
+EOF
+sh $f'
 chk_kill 'a shell behind a wrapper keeps the body code' deny Bash "cat <<'EOF' | sudo -u x bash
 pkill node
 EOF"
@@ -215,7 +535,7 @@ EOF"
 chk_kill 'the word env as an argument is data'     allow Bash       "cat <<'EOF' | jq -r .env
 pkill node
 EOF"
-chk_kill 'a ./path beside a heredoc is data'       allow Bash       "cat <<'EOF' > ./pfad/n.md
+chk_kill 'git beside a written ./path keeps it'       deny  Bash       "cat <<'EOF' > ./pfad/n.md
 pkill node
 EOF
 git add ./pfad"
@@ -223,7 +543,7 @@ chk_kill 'a variable as an argument is data'       allow Bash       'cat <<EOF >
 pkill node
 EOF
 echo $cmd'
-chk_kill 'a ./path in a later command is data'     allow Bash       "cat > n.md <<'EOF'
+chk_kill 'git in a later command keeps it'     deny  Bash       "cat > n.md <<'EOF'
 Stop-Process -Id 3260
 EOF
 git -C ./repo status"
@@ -261,7 +581,7 @@ EOF'
 chk_kill 'an unlisted program reading a heredoc'   deny  Bash       'python3 <<EOF
 kill 1234
 EOF'
-chk_kill 'an unlisted filter keeps the body code'  deny  Bash       "cat <<'EOF' | grep node
+chk_kill 'a filter beside a heredoc is data'  allow Bash       "cat <<'EOF' | grep node
 pkill node
 EOF"
 chk_kill 'a listed name with the opener stuck to it' allow Bash     "cat<<'EOF'
@@ -275,7 +595,7 @@ chk_kill 'a quoted substitution around cat stays data' allow Bash   "gh pr comme
 Stop-Process -Id 3260
 EOF
 )\""
-chk_kill 'a change of folder before the heredoc is data' allow Bash  "cd x && cat > f <<'EOF'
+chk_kill 'a change of folder keeps the body' deny  Bash  "cd x && cat > f <<'EOF'
 Stop-Process -Id 3260
 EOF"
 chk_kill 'a new folder before the heredoc is data'  allow Bash       "mkdir -p d && cat > d/f <<'EOF'

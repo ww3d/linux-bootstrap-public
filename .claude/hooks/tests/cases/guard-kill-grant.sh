@@ -130,7 +130,7 @@ if [ "$rc" = 0 ] && [ ! -s "$errf" ] && has_text '"permissionDecision":"deny"' "
   ok 'an unwritable GUARD_KILL_TRACE: verdict intact, rc=0, no stderr' 'rc=0'
 else bad 'an unwritable GUARD_KILL_TRACE' "rc=$rc err=$(cat "$errf") out=$out" 'rc=0, no stderr, deny'; fi
 printf '#!/usr/bin/env bash\nexit 127\n' > "$stub/jq"; chmod +x "$stub/jq"
-out="$(printf '%s' "$(kill_event Bash 'killall node')" | PATH="$stub:$PATH" bash "$guard" 2>&1)"; rc=$?
+out="$(printf '%s' "$(kill_event Bash 'killall node')" | PARITY_NO_COUNTERPART=1 PATH="$stub:$PATH" bash "$guard" 2>&1)"; rc=$?
 if [ "$rc" = 0 ] && ! has_text deny "$out"; then ok 'without jq: allow, rc=0' 'rc=0'; else bad 'without jq' "rc=$rc $out" 'rc=0'; fi
 # A failing jq while building the answer must not turn into a blocking exit code.
 cat > "$stub/jq" <<STUB
@@ -138,7 +138,7 @@ cat > "$stub/jq" <<STUB
 for a in "\$@"; do [ "\$a" = "-cn" ] && exit 2; done
 exec "$real_jq" "\$@"
 STUB
-out="$(printf '%s' "$(kill_event Bash 'killall node')" | PATH="$stub:$PATH" bash "$guard" 2>&1)"; rc=$?
+out="$(printf '%s' "$(kill_event Bash 'killall node')" | PARITY_NO_COUNTERPART=1 PATH="$stub:$PATH" bash "$guard" 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then ok 'answer-building jq failure still exits 0' 'rc=0'; else bad 'answer-building jq failure' "rc=$rc" 'rc=0'; fi
 rm -f "$stub/jq"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "jq" >> "%s"\nexec "%s" "$@"\n' "$calls" "$(command -v jq)" > "$stub/jq"

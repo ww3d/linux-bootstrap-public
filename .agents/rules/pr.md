@@ -84,7 +84,8 @@ author, on drafts too.
   test suite and never the tests of embedded foreign sources.** A repo with several products names
   the command per product in its `**Full run:**` field; the time budget holds per product.
 - **Simple things get no extra machinery:** a text change, a doc, a small UI or config change gets
-  no test rig, no measurement rig and no second review wave.
+  no test rig, no measurement rig and no second review wave; the counter-wave of the Review-Mode is not covered
+  by this.
 - **Before a merge the author runs the affected tests plus the guard classes at the merge head; the full run runs
   nightly and before every build or release.** The operation starts the nightly full run, never a dev or review
   session. A web dev's Windows run is the exception to "the author". Command,

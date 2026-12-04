@@ -29,8 +29,8 @@ Additive, for a controller session that orchestrates workers; no rule of `.agent
 - **The controller checks instead of waiting for a report,** at the head: the PR stands, the head
   gated under "How tested" is the head (or differs only by the `.agents/rules/pr.md` § "Test Runs" exception), and the
   review waves the mode requires are evidenced (the wave report for `hard`, the counter-wave for
-  `light` and `once`). Fixed check questions per running order: done? going in circles? progress?
-  next step? is the order still the one given?
+  `light` and `once`; `scripts/common/test-pr-form.ps1` reports a missing one). Fixed check questions per
+  running order: done? going in circles? progress? next step? is the order still the one given?
 - **A worker is frozen only once nothing waits for it** — freezing guards against its drifting past
   the reviewed commit, and an instruction delivered after the freeze defeats that just as surely;
   check its queue, let it drain, then freeze

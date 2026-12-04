@@ -3,7 +3,8 @@
 # Run it through `parity.sh parsers`. The named sections (default: those that exercise the parsers) run once,
 # and the corpus is every command line they hand to a hook or to one of the awk programs, the forms of
 # param-forms.txt and the lines of parsers-extra.txt. Each text then goes to both sides: `segments` in both
-# modes, `bg-run` and the seven parts of lib/heredoc.sh. The scripts read it under the C locale, as pb-hook does.
+# modes, `bg-run` and the parts of lib/heredoc.sh and lib/heredoc-kill.sh. The scripts read it under the C
+# locale, as pb-hook does.
 # One difference is allowed, in field 7 of a segments record: the order of its distinct values, and with it the
 # separator an empty one leaves (see
 # src/pb-hook/src/shell/segments/mod.rs). PARITY_PART=<i>/<n> compares only that slice of the corpus;
@@ -116,12 +117,13 @@ same() { # bash output, pb-hook output -> 0 when both hold the same bytes
   IFS= read -r -d '' a < "$1"; IFS= read -r -d '' b < "$2"
   [[ $a == "$b" ]]
 }
-parts=(subst_only listed_re only_listed keep_substs ops_text strip_heredocs strip_herestrings)
+parts=(subst_only listed_re only_listed keep_substs ops_text strip_heredocs strip_kill_heredocs strip_herestrings)
 script_side() { # text file, folder -> one file per part of lib/heredoc.sh
   (
     export LC_ALL=C
     # shellcheck source=SCRIPTDIR/../lib/heredoc.sh
-    . "$hooks/lib/heredoc.sh"
+    # shellcheck source=SCRIPTDIR/../lib/heredoc-kill.sh
+    . "$hooks/lib/heredoc-kill.sh"
     text=""; IFS= read -r -d '' text < "$1"
     subst_only "$text"; printf '%s' "$sub_out" > "$2/subst_only"
     if [[ $text =~ $listed_re ]]; then echo 0; else echo 1; fi > "$2/listed_re"
@@ -129,6 +131,7 @@ script_side() { # text file, folder -> one file per part of lib/heredoc.sh
     keep_substs "$text"; printf '%s' "$ks_out" > "$2/keep_substs"
     ops_text "$text"; printf '%s' "$ops_out" > "$2/ops_text"
     strip_heredocs "$text"; printf '%s' "$hd_out" > "$2/strip_heredocs"
+    strip_kill_heredocs "$text"; printf '%s' "$hd_out" > "$2/strip_kill_heredocs"
     strip_herestrings "$text"; printf '%s' "$hd_out" > "$2/strip_herestrings"
   )
 }

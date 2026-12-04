@@ -30,6 +30,11 @@ stage_run() { # box, stage, command... -> runs it on the box's input, markers an
     for v in TMPDIR TMP TEMP; do if [ -n "${!v:-}" ]; then export "$v=$stage/tmp"; fi; done
     if [ -n "${PLAYBOOK_TMP_GUARD_LOG:-}" ]; then export PLAYBOOK_TMP_GUARD_LOG="$stage/log/tmp-guard"; fi
     if [ -n "${GUARD_KILL_TRACE:-}" ]; then export GUARD_KILL_TRACE="$stage/log/trace"; fi
+    # Each side takes up and retires grants in a copy of its own; without one it would be the user's folder.
+    if [ "$PARITY_ENTRY" = pre-tool ]; then
+      if [ -d "${GUARD_KILL_DIR:-}" ]; then cp -R "$GUARD_KILL_DIR" "$stage/log/grants"; fi
+      export GUARD_KILL_DIR="$stage/log/grants"
+    fi
     # A report keeps a cache; without a folder of the case's own it would be the user's.
     [ "$PARITY_ENTRY" != stop ] || export STATE_CACHE_DIR="${STATE_CACHE_DIR:-$stage/log/state-cache}"
     # Claude Code on Windows names folders in drive form. Git Bash's own form would reach pb-hook translated and

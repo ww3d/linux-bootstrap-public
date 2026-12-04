@@ -29,8 +29,12 @@
     - spec-file         - each task spec the PR adds or changes under docs/tasks/: frontmatter, REQ numbers gapless
                           inside each block of a hundred, each ticked or
                           `not delivered:`, a `Review-Mode:` line whose value is a block of review-modes.md
-                          (`hard vN` counts as `hard`; where the file is absent the value is not checked), and for
-                          `hard` a wave report.
+                          (`hard vN` counts as `hard`; where the file is absent the value is not checked).
+    - review-wave       - the evidence of the Review-Mode's waves (mode from the anchor's specs the PR changes,
+                          else from its one spec at the head, else from the anchor issue's `Review-Mode:` line, never
+                          from the PR body; none declared is `once`): a line of the body with model and the finding
+                          count per label issue, nitpick and question, for `hard` the wave report (`Wave <n>`), for
+                          every other value but `soft` the counter-wave (`Counter-wave`).
     - anchor-open       - the anchor issue is open.
     - moved-fix         - find-moved-fixes.ps1 reports none.
     - size              - over 1,000 changed lines or 40 files without `Size exception: <reason>`
@@ -362,7 +366,7 @@ if ($issue) {
     $exceptionReason = & $designLine 'Size exception:'
     $exception = [bool]$exceptionReason
 } elseif ($anchor.Count -gt 0) {
-    $unread.Add('the anchor issue could not be read; its open state, a size exception and a waiver are not checked')
+    $unread.Add('the anchor issue could not be read; its open state, a size exception, a waiver and, without a spec of its own, the wave evidence are not checked')
 }
 if ($sumLines -gt 1000 -or $counted.Count -gt 40) {
     if (-not $exception) {
@@ -403,15 +407,54 @@ foreach ($spec in $specPath) {
     elseif ($modeBlocks.Count -gt 0 -and ($Matches[1] -replace '[`]', '') -notin $modeBlocks) {
         & $add 'spec-file' "Review-Mode '$($Matches[1])' is no block of review-modes.md ($($modeBlocks -join ', '))" $spec
     }
-    elseif ($Matches[1] -match '^`?hard') {
-        $wave = @($bodyText | Where-Object {
-                $_.Text -match '(?i)\b(?:wave|welle)\s*\d+\b' -and $_.Text -match '(?i)\b(?:opus|sonnet|haiku)\b' -and
-                $_.Text -match '(?i)(?:issues?\D{0,4}\d|\d\s*issues?)' -and $_.Text -match '(?i)(?:nitpicks?\D{0,4}\d|\d\s*nitpicks?)' -and
-                $_.Text -match '(?i)(?:questions?\D{0,4}\d|\d\s*questions?)' })
-        if ($wave.Count -eq 0) { & $add 'spec-file' 'Review-Mode hard needs the wave report in the PR body: one line per wave with its number, models, focuses and the finding count per label issue, nitpick and question (0 too)' $spec }
-    }
 }
 
+# Review waves: the mode comes from the anchor's specs the PR changes, else from its one spec at the head, else from the
+# anchor issue; never from the PR body. Without any, `once` (.agents/rules/controller.md, the default).
+# The first `Review-Mode:` line of a text outside code fences: at the line start, else as a list item or marked up.
+$readMode = {
+    param([object[]] $Row)
+    $fenced = $false
+    $text = @(foreach ($item in $Row) {
+            if ("$item" -match '^\s{0,3}(```|~~~)') { $fenced = -not $fenced; continue }
+            if (-not $fenced) { "$item" }
+        })
+    foreach ($start in '^', '^\s*(?:[-*+]\s+)?[*`]*') {
+        foreach ($item in $text) {
+            if ($item -match "${start}Review-Mode\**:[*``\s]*(\w+)") { return $Matches[1] }
+        }
+    }
+}
+$readSpecMode = { param([string] $Path) & $readMode (& $git @('show', "${head}:$Path")).Line }
+# A spec is the anchor's by its name (<issue>-<slug>, pr-<N>-<slug>); without an anchor line every changed spec counts.
+$own = if ($anchor.Count -gt 0) { "^docs/tasks/(?:pr-)?$($anchor[0] -replace '^.*#')-" } else { '^docs/tasks/' }
+$mode = @(foreach ($spec in @($specPath | Where-Object { $_ -match $own })) { & $readSpecMode $spec })
+$foreign = $anchor.Count -gt 0 -and $anchor[0] -match '^(.+)#' -and
+    $Matches[1] -ne $(if ($PSCmdlet.ParameterSetName -eq 'Online') { $Repo })
+if ($mode.Count -eq 0 -and $anchor.Count -gt 0 -and -not $foreign) {
+    $atHead = @((& $git @('ls-tree', '--name-only', $head, 'docs/tasks/')).Line | Where-Object { $_ -match $own -and $_ -like '*.md' })
+    if ($atHead.Count -eq 1) { $mode = @(& $readSpecMode $atHead[0]) }
+}
+if ($mode.Count -eq 0) { $mode = @(& $readMode ($issueBody -split "`r?`n")) }
+# An anchor issue that could not be read stands under UNREAD: its mode is unknown, not undeclared.
+if ($mode.Count -eq 0 -and ($issue -or $anchor.Count -eq 0)) { $mode = @('once') }
+# Whether one line of the PR body names the wave, its model and the finding count per label.
+$hasWaveLine = {
+    param([string] $Name)
+    @($runText | Where-Object {
+            $_.Text -match $Name -and $_.Text -match '(?i)\b(?:fable|opus|sonnet|haiku)\b' -and
+            $_.Text -match '(?i)(?:issues?\D{0,4}\d|\d\s*issues?)' -and
+            $_.Text -match '(?i)(?:nitpicks?\D{0,4}\d|\d\s*nitpicks?)' -and
+            $_.Text -match '(?i)(?:questions?\D{0,4}\d|\d\s*questions?)' }).Count -gt 0
+}
+if ($mode -contains 'hard' -and -not (& $hasWaveLine '(?i)(?<![-\w])(?:wave|welle)\s*\d+\b')) {
+    & $add 'review-wave' 'Review-Mode hard needs the wave report in the PR body: one line per wave with its number, models, focuses and the finding count per label issue, nitpick and question (0 too)'
+}
+# Every other value owes the counter-wave, one that is no mode at all included.
+$counter = @($mode | Where-Object { $_ -notin 'hard', 'soft' })
+if ($counter.Count -gt 0 -and -not (& $hasWaveLine '(?i)\b(?:counter-?wave|gegen-?welle)\b')) {
+    & $add 'review-wave' "Review-Mode $($counter -join ', ') needs the counter-wave in the PR body: one line with `"Counter-wave`", its model and the finding count per label issue, nitpick and question (0 too); no declared mode counts as once"
+}
 # Moved fixes.
 $moved = $null
 if ($PSCmdlet.ParameterSetName -eq 'Online') {

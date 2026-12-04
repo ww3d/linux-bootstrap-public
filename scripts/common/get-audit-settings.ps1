@@ -31,8 +31,8 @@
     "und", the first word of each item; names compare case-insensitively, a
     repeat is dropped.
 
-    - Branch: -Branch, else what origin/HEAD points at, else main, else master;
-      $null when none exists.
+    - Branch: -Branch, else what origin/HEAD points at, else a local main or
+      master, else origin's main or master; $null when none exists.
     - CountRef: the ref to count on - origin's branch when it exists (the local
       one may lag or be absent), else the local one; $null when neither exists.
     - PrSubjectPattern: a commit subject counts as a merged PR when it ends in
@@ -159,8 +159,9 @@ try {
         if (-not $Branch) {
             # Both guesses and their remote twins in one call: the count ref below needs no second one.
             $existing = & $existingRef @('refs/heads/main', 'refs/heads/master', 'refs/remotes/origin/main', 'refs/remotes/origin/master')
-            $Branch = foreach ($candidate in 'main', 'master') {
-                if ($existing -ccontains "refs/heads/$candidate") { $candidate; break }
+            # A local branch first; a single-branch clone may hold only origin's.
+            $Branch = foreach ($ref in $existing | Sort-Object { $_ -notlike 'refs/heads/*' }, { $_ -notlike '*/main' }) {
+                $ref -replace '^.*/'; break
             }
         }
     }

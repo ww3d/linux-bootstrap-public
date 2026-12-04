@@ -109,6 +109,8 @@ ops_text() { # line -> global ops_out
       \\) out+="\\${s:0:1}"; s="${s:1}" ;;
       '#')
         if [ -z "$out" ] || [[ ${out: -1} == [[:space:]] ]]; then break; fi
+        # For lib/heredoc-kill.sh a comment starts behind a separator that is not escaped, too.
+        if [ -n "${hd_strict:-}" ] && [[ ${out: -1} == [\;\|\&\(] && ${out: -2:1} != \\ ]]; then break; fi
         out+='#' ;;
       *)
         if [ "$c" = '"' ]; then

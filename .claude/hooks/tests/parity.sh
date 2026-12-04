@@ -11,6 +11,8 @@
 #              limit: the first 20 calls of require-rule-read-review-post, and from the sections listed for it every
 #              call whose input holds a Windows form (drive or Git Bash path, temp folder, program name).
 #              PARITY_FULL=1 replays everything there too; Linux always does.
+#   kill       pre-tool on the kill guard's cases whose verdict rests on running probe processes: compared as they come.
+#   own-tree   `pb-hook own-tree` against lib/own-tree.ps1, on Windows (parity-own-tree.sh).
 #   prompt     replays after the recording, like pre-tool: the UserPromptExpansion calls of the rule gate.
 #   post-tool  compares each call as it comes: its answer comes from transcripts and project files the next case
 #              rewrites. PARITY_PART=<i>/<n> compares only every nth call of a section, for one too long for one run.
@@ -27,6 +29,7 @@
 entry="${1:-}"; shift || true
 # The parsers answer texts, not events: a run of their own.
 if [ "$entry" = parsers ]; then exec "$BASH" "$here/parity-parsers.sh" "$@"; fi
+if [ "$entry" = own-tree ]; then exec "$BASH" "$here/parity-own-tree.sh"; fi
 at_call=""; share=""; silent=""
 case "$entry" in
   pre-tool)
@@ -42,6 +45,17 @@ cut-report.sh harness-parity.sh settings-and-rule-index.sh"
           set -- guard-kill-commands guard-shared-tmp require-rule-read-tool-calls
           for f in "$here"/cases/require-rule-read-review-post*.sh; do f="${f##*/}"; set -- "$@" "${f%.sh}"; done
         fi ;;
+    esac
+    mutation='"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"pkill -f x"}' ;;
+  kill)
+    entry=pre-tool
+    files="require-rule-read.sh guard-kill.sh guard-shared-tmp.sh"
+    case_files="guard-kill-grant.sh guard-kill-session.sh"
+    at_call=yes
+    if [ -n "${PARITY_WORK:-}" ]; then echo "PARITY_WORK is for pre-tool only" >&2; exit 2; fi
+    case "${OSTYPE:-}" in
+      msys* | cygwin*)
+        if [ $# -eq 0 ] && [ -z "${PARITY_FULL:-}" ]; then export PARITY_PART="${PARITY_PART:-1/5}"; fi ;;
     esac
     mutation='"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"pkill -f x"}' ;;
   prompt)
@@ -88,7 +102,7 @@ require-rule-read-compact-lock.sh require-rule-read-receipt.sh read-confirm.sh"
     # This case only reads the settings files.
     silent="settings-and-rule-index"
     mutation='"hook_event_name":"Stop","last_assistant_message":"Als Naechstes baue ich die Doku."' ;;
-  *) echo "usage: parity.sh pre-tool|prompt|post-tool|stop|announce|parsers [section ...]" >&2; exit 2 ;;
+  *) echo "usage: parity.sh pre-tool|kill|own-tree|prompt|post-tool|stop|announce|parsers [section ...]" >&2; exit 2 ;;
 esac
 case "${OSTYPE:-}" in
   msys* | cygwin*) program="${PB_HOOK_BIN:-$hooks/bin/win-x64/pb-hook.exe}" ;;
