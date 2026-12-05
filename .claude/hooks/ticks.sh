@@ -63,7 +63,8 @@ here="${BASH_SOURCE[0]%/*}"
 # shellcheck source=SCRIPTDIR/lib/ticks.sh
 . "$here/lib/ticks.sh"
 
-usage() { sed -n '8,56p' "$0" | sed 's/^# \{0,1\}//'; }
+# The header from line 8 up to the first command, so a longer header needs no new line number.
+usage() { sed -n '8,/^set /s/^# \{0,1\}//p' "$0"; }
 
 # The one registered list, when no --list names one; a list registered under two spellings of its path is one.
 pick_list() {
