@@ -9,7 +9,10 @@
 #   search: [node], searchMore: true when the search has a next page}. The REST answers (comment, issue, its
 #   comments, timeline, commit) are derived from it, as the forge would give them. A file "$GH_DOUBLE_WORLD.down"
 #   makes every call fail as unreachable; each call is appended to "$GH_DOUBLE_WORLD.calls"; a PATCH of an issue body
-#   writes "$GH_DOUBLE_WORLD.patched". An issue read with -i answers as the forge does for state_body
+#   writes "$GH_DOUBLE_WORLD.patched" and stores it in the world, unless a file "$GH_DOUBLE_WORLD.drop" is there:
+#   then it answers success and stores nothing, as the forge does over its size limit (ww3d/playbook#787). With a file
+#   "$GH_DOUBLE_WORLD.lost" the forge is unreachable from that PATCH on (it makes the ".down" file).
+#   An issue read with -i answers as the forge does for state_body
 #   (ww3d/playbook#701): headers with an ETag, then the JSON; a matching If-None-Match is a 304 with exit 1,
 #   as gh gives it.
 set -uo pipefail
@@ -88,6 +91,8 @@ case "$path" in
     jq -e --arg r "$ref" '.issues[$r] != null' "$world" >/dev/null || missing
     if [ "$method" = PATCH ]; then
       cp "$bodyfile" "$world.patched"
+      [ -e "$world.drop" ] || { jq --arg r "$ref" --rawfile b "$bodyfile" '.issues[$r].body = $b' "$world" > "$world.new" && mv "$world.new" "$world"; }
+      [ ! -e "$world.lost" ] || : > "$world.down"
       jq -n '{updated_at: "patched"}' | out
     else
       ans="$(jq --arg r "$ref" '.issues[$r] | {node_id: .id, html_url: .url, user: {login: .author.login}, created_at: .createdAt, title, body,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "39.2.0",
-  "playbookCommit": "e25a9b591340ed301ef1b6e4551d4675e0cf3079",
+  "playbookVersion": "39.2.1",
+  "playbookCommit": "692ecca76988d391130337df2ccf56fb17675849",
   "stacks": [
     "other"
   ],
@@ -47,7 +47,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "f8a57f1464dbab7f145ee7d78335ed593595ed47",
+      "blob": "b032cdd67952a355893487091a41d9b626a67b1c",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -659,7 +659,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/gh-double.sh": {
-      "blob": "533c07e78710aa83e12b9c229a8e15de12db74c0",
+      "blob": "fb87e5938c25ea84b4a80fc42c91279064b0a678",
       "kind": "mirror"
     },
     ".claude/hooks/tests/guard-kill-grant-setup.sh": {
@@ -839,7 +839,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "63a470c89d328de66093384a96177860deba6d38",
+      "blob": "92567603ff5db2fbdd11e92138bfb18b0a92777e",
       "kind": "mirror"
     },
     "scripts/common/check-claudemd-remains.ps1": {
@@ -859,7 +859,7 @@
       "kind": "mirror"
     },
     "scripts/common/edit-issue-body.ps1": {
-      "blob": "82cae5992e87d15d0613529c313173c71e4d0e78",
+      "blob": "9f909216d6864e8d0c909b0d6154b685c8bd3be5",
       "kind": "mirror"
     },
     "scripts/common/find-closable-issues.ps1": {
