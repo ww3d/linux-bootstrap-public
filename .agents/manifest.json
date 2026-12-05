@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "41.0.0",
-  "playbookCommit": "fd58fbe3d1104efaa09454e554a526578fb7864b",
+  "playbookVersion": "42.0.0",
+  "playbookCommit": "5549cf59a0a08342450c72f5a58e3f4ed2b6cc90",
   "stacks": [
     "other"
   ],
@@ -39,7 +39,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "2fbcc3d6e04b367ef04ef165002ae583d58faa62",
+      "blob": "0d89917bbfd019dc51ff7f8764ae61fb538e20c0",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
