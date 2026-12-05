@@ -302,10 +302,10 @@ succ_restore() { # carrier of the hand-back ('' none), predecessor name ('' = fr
   if [ -s "$work/receipt.txt" ]; then receipt="$(restore_receipt "" "$open" "$work/receipt.txt")"
   else receipt="$(CLAUDE_PROJECT_DIR="$root" restore_receipt "$(cutlist_of "$restore")" "$open" 2>/dev/null)"; fi
   [ -z "$receipt" ] || echo "$receipt"
-  echo "Read it${chat:+ and $chat} in full with the Read tool before the next step; until then require-rule-read.sh holds the tool calls, and pb-hook stop warns at the turn end while a box is open. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $restore; a tick written by hand counts as open."
+  echo "Read it${chat:+ and $chat} in full with the Read tool before the next step; until then pb-hook pre-tool holds the tool calls, and pb-hook stop warns at the turn end while a box is open. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $restore; a tick written by hand counts as open."
 }
 
-# The restore file <state>/<session>-restore.md stands: the lock of /controller-mode (require-rule-read.sh) is lifted,
+# The restore file <state>/<session>-restore.md stands: the lock of /controller-mode (pb-hook pre-tool) is lifted,
 # and stays so (-restored); the lock and the marker of the switch are set. Globals out: succ_shown (the restore file)
 # and succ_chat (the chat rule file, '' none), in the form the Read tool takes.
 succ_gate() { # predecessor, saved (true|false), history (read|unreadable|minimum)
@@ -316,7 +316,7 @@ succ_gate() { # predecessor, saved (true|false), history (read|unreadable|minimu
   { mkdir -p "$cut_gate" && : > "$cut_gate/$session-restored"; } 2>/dev/null || echo "cannot write $cut_gate/$session-restored" >&2
 
   # The lock and the marker of a compaction, without its net: no boundary follows a switch, so the lock carries no
-  # line count and holds until both files are read (or the valve of require-rule-read.sh).
+  # line count and holds until both files are read (or the valve of pb-hook pre-tool).
   mkdir -p "$cut_gate" || { echo "cannot write $cut_gate" >&2; return 2; }
   [ ! -f "$root/.agents/rules/chat.md" ] || succ_chat="$root/.agents/rules/chat.md"
   if command -v cygpath >/dev/null 2>&1; then
@@ -330,7 +330,7 @@ succ_gate() { # predecessor, saved (true|false), history (read|unreadable|minimu
     else echo "report of the earlier cut: not written, its marker is replaced" >&2; fi
   fi
   [ -z "$state_tx" ] || lines="$(wc -l < "$state_tx" | tr -d ' ')"
-  # cut=switch lets a lone restore --none through the lock (require-rule-read.sh); the transcript keys its valve
+  # cut=switch lets a lone restore --none through the lock (pb-hook pre-tool); the transcript keys its valve
   # per turn.
   printf 'cut=switch\ntranscript=%s\nneed=compact.restore %s\n%s' "$state_tx" "$succ_shown" "${succ_chat:+need=chat $succ_chat$'\n'}" \
     > "$cut_gate/$session-compact-lock" || { echo "cannot write the lock" >&2; return 2; }
@@ -374,7 +374,7 @@ succ_minimum() { # why the full restore did not end
   mv -f "$restore.tmp" "$restore" || { rm -f "$restore.tmp"; echo "cannot put $restore in place" >&2; return 2; }
   succ_gate "${succ_fpred:-}" false minimum || return 2
   echo "restore (minimum): $succ_shown ($(restore_bytes "$restore") bytes); missing: $1"
-  echo "Read it${succ_chat:+ and $succ_chat} in full with the Read tool before the next step; until then require-rule-read.sh holds the tool calls. Then bring the rest in the background: bash .claude/hooks/session-state.sh restore --succession .agent/succession.json."
+  echo "Read it${succ_chat:+ and $succ_chat} in full with the Read tool before the next step; until then pb-hook pre-tool holds the tool calls. Then bring the rest in the background: bash .claude/hooks/session-state.sh restore --succession .agent/succession.json."
 }
 
 # A first start without a predecessor (ww3d/playbook#672, decision 3): the lock of /controller-mode goes, and the

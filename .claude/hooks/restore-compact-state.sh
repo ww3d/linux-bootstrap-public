@@ -20,7 +20,7 @@
 #   writer lib/restore.sh (sections and byte limits there): restore.md at most 10,000 bytes, restore-all.md the whole
 #   view of the cut's list ticks/<session>/cut-<n>.md, every entry verbatim.
 #
-# The session reads restore.md and .agents/rules/chat.md in full - require-rule-read.sh holds its tool calls until
+# The session reads restore.md and .agents/rules/chat.md in full - pb-hook pre-tool holds its tool calls until
 # then (the lock <gate>/<session>-compact-lock, `need=compact.restore <path>`, `need=chat <path>`) - and carries
 # or closes each open entry of the cut's list with ticks.sh close; pb-hook stop warns at the turn end while one is
 # open (ticks.sh count).
@@ -438,7 +438,7 @@ else
 fi
 [ -z "$receipt" ] || hint="$hint $receipt."
 both="it is"; [ -z "$chat" ] || { hint="$hint Read $chat in full as well: the next answer to the maintainer follows it."; both="both are"; }
-hint="$hint Until $both read in full, require-rule-read.sh holds this session's tool calls; while a box stays open, pb-hook stop warns at the turn end. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $shown; a tick written by hand counts as open."
+hint="$hint Until $both read in full, pb-hook pre-tool holds this session's tool calls; while a box stays open, pb-hook stop warns at the turn end. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $shown; a tick written by hand counts as open."
 [ -z "$note" ] || hint="$hint Only partly written: $note."
 # What this hook could not write is said, to the session and to the maintainer (ww3d/playbook#764).
 [ -z "$rs_fail" ] || hint="$hint Not written: $rs_fail."
