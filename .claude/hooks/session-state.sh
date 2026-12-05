@@ -84,12 +84,15 @@ set -uo pipefail
 # while it builds a pipe leaves the writer blocked for good, so the run has a process group of its own, ended with KILL
 # once it went over its time or took a TERM - also where the shell died at the TERM and a child did not. A `timeout`
 # inside the run has a group of its own and an orphan no parent to find it by: what is left of a run is found by the
-# run's mark in its environment, in this session only - what left the session is meant to stay.
+# run's mark in its environment, in this session only - what left the session is meant to stay. A search can miss a
+# marked process: one in an exec can show no environment (Git Bash: of 373 searches, 7 did not find a process that did
+# nothing but exec), and a sleeping one was missed too (ww3d/playbook#632). So one search that finds nothing does not
+# end the sweep: three in a row do.
 state_sweep() { # mark -> ends every process of this session that carries it, but this shell
-  local me="$BASHPID" sid s f p st found
+  local me="$BASHPID" sid s f p st found quiet=0
   { read -r s < "/proc/$me/stat"; } 2>/dev/null || return 0
   read -r _ _ _ sid _ <<< "${s##*) }"
-  for _ in 1 2 3; do
+  for _ in 1 2 3 4 5 6 7 8; do
     found=''
     while IFS= read -r f; do
       p="${f#/proc/}"; p="${p%/environ}"
@@ -97,7 +100,7 @@ state_sweep() { # mark -> ends every process of this session that carries it, bu
       read -r st _ _ s _ <<< "${s##*) }"
       if [ "$s" = "$sid" ] && [ "$p" != "$me" ] && [ "$st" != Z ] && kill -KILL "$p" 2>/dev/null; then found=1; fi
     done <<< "$(grep -lzxF "PLAYBOOK_STATE_RUN=$1" /proc/[0-9]*/environ 2>/dev/null)"
-    [ -n "$found" ] || break
+    if [ -n "$found" ]; then quiet=0; elif ((++quiet >= 3)); then break; fi
   done
 }
 state_alive() { # pid -> runs, a zombie not counted

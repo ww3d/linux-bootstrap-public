@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "42.0.0",
-  "playbookCommit": "5549cf59a0a08342450c72f5a58e3f4ed2b6cc90",
+  "playbookVersion": "42.0.1",
+  "playbookCommit": "76f18102a7489362d5ef2c6ce0de8f63178b1fea",
   "stacks": [
     "other"
   ],
@@ -39,7 +39,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "0d89917bbfd019dc51ff7f8764ae61fb538e20c0",
+      "blob": "bbb8451c98a369d0c2f486246e0fe46086565700",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -191,7 +191,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/session-state.sh": {
-      "blob": "e5b587373499b0d39eab93eaf143d981e12995bd",
+      "blob": "030960fb97b64cbed0fdeab24191d147fac603be",
       "kind": "mirror"
     },
     ".claude/hooks/ticks.sh": {
