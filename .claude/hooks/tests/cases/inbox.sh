@@ -168,6 +168,40 @@ expect "a key without a box is settled in rc alone" "0 settle dlv_01FREMD --info
 out="$(close dlv_01FREMD abgelegt "kein Auftrag" --list "$v")"; rc=$?
 expect "  without rc it is refused, not dropped" "1" "$rc"
 
+n="$(bash -c 'set -o pipefail; . "$1/lib/resolve.sh"; . "$1/lib/ticks.sh"
+  big=$'"'"'dlv_01GROSS\n'"'"'"$(head -c 200000 /dev/zero | tr "\0" a)"
+  ticks_id_found "$big" "{\"key\":\"dlv_01GROSS\",\"dlv\":\"dlv_01GROSS\"}"; echo $?' _ "$hooks")"
+expect "an input's number early in a large evidence is found" 0 "$n"
+
+echo "== erledigt by a key without a box passes the evidence check (ww3d/playbook#688) =="
+ref=https://github.com/o/r/issues/1#issuecomment-101
+bykey() { # key -> output; exit of the tool
+  RC_SESSION=rcs_me close "$1" erledigt "$ref" --list "$v"
+}
+rc_world
+out="$(bykey dlv_01WARTET)"; rc=$?
+expect "a reference without the input's text is refused, nothing settled" "1 " "$rc $(settles)"
+check_contains "  it names the text it looked for" "the text of the input is not in" "$out"
+rc_world; open_items '[{"key":"dlv_01WARTET","kind":"delivery","at":"2026-11-20T09:00:00Z","text":"X geprueft"}]'
+out="$(bykey dlv_01WARTET)"; rc=$?
+expect "a reference holding the text settles" "0 settle dlv_01WARTET --carried $ref" "$rc $(settles)"
+long="X geprueft, passt $(printf 'a%.0s' $(seq 1 117)) halbesWort"
+# The reference holds the whole words only: the half one is nowhere in it.
+jq --arg b "${long% halbesWort} dann" 'walk(if . == "X geprueft, passt" then $b else . end)' "$GH_DOUBLE_WORLD" > "$GH_DOUBLE_WORLD.new" && mv "$GH_DOUBLE_WORLD.new" "$GH_DOUBLE_WORLD"
+rc_world; open_items "$(jq -nc --arg x "${long:0:140}" '[{key: "dlv_01WARTET", at: "2026-11-20T09:00:00Z", text: $x}]')"
+out="$(bykey dlv_01WARTET)"; rc=$?
+expect "of a text rc cut, the half word does not count against the rest" "0 settle dlv_01WARTET --carried $ref" "$rc $(settles)"
+rc_world; open_items '[{"key":"dlv_01WARTET","kind":"delivery","at":"2026-11-20T11:30:00Z","text":"X geprueft"}]'
+out="$(bykey dlv_01WARTET)"; rc=$?
+expect "a reference older than the input is refused, nothing settled" "1 " "$rc $(settles)"
+rc_world
+out="$(bykey dlv_01FREMD)"; rc=$?
+expect "a key rc open does not show is refused" "1 " "$rc $(settles)"
+rc_world; : > "$rcw/fail-open"
+out="$(bykey dlv_01WARTET)"; rc=$?
+expect "rc open failing: not checkable, the input stays open" "3 " "$rc $(settles)"
+rc_world
+
 echo "== the restore file takes the open inputs from rc open =="
 new_world; rc_world
 printf '## Step and todos\n\nx\n' > "$t/rendered.md"

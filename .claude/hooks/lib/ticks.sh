@@ -319,10 +319,11 @@ ticks_register() { # view (absolute) [, the newest view of its folder, when the 
   else rm -f "$reg/$name"; fi
 }
 
-# A new list from a spec {title, intro, gate?, boxes: [{key, title, carriers, lines, changes, closeWith?, uncheckable?,
-# rule?, core?, at?, kind?, section?, judged?}], sections: [{title, lines | text}], notes}: ids K1.. and K<n>.<m>;
-# a box the spec marks uncheckable gets its "[u]" entry from the tool. With the list it replaces, a box of the same
-# key keeps its journal: a list rebuilt from scratch (session-state.sh save) loses no closing.
+# A new list from a spec {title, intro, gate?, holder? {env, value}, boxes: [{key, title, carriers, lines, changes,
+# closeWith?, uncheckable?, rule?, core?, at?, kind?, section?, judged?}], sections: [{title, lines | text}], notes}:
+# ids K1.. and K<n>.<m>; closeWith "question" or "read" (only gelesen closes it). A box the spec marks uncheckable gets
+# its "[u]" entry from the tool. With the list it replaces, a box of the same key keeps its journal: a list rebuilt
+# from scratch (session-state.sh save) loses no closing.
 ticks_open() { # view, spec file [, the side list it replaces]
   local view="$1" now old=(--argjson old '[]'); now="$(ticks_now)"
   # From the file, never the command line: a list of a few dozen boxes outgrows the Windows limit of 32 KB.
@@ -423,7 +424,8 @@ ticks_id_found() { # text, box JSON
   local i
   while IFS= read -r i; do
     [ -n "$i" ] || continue
-    printf '%s' "$1" | grep -qE "(^|[^A-Za-z0-9_-])${i}([^A-Za-z0-9_]|$)" && return 0
+    # Never through a pipe: grep -q ends at the first hit, and under pipefail the writer's SIGPIPE would deny it.
+    grep -qE "(^|[^A-Za-z0-9_-])${i}([^A-Za-z0-9_]|$)" <<< "$1" && return 0
   done <<< "$(printf '%s' "$2" | jq -r "$ticks_state_jq"' (.key | sid), (.dlv // empty)' 2>/dev/null | tr -d '\r')"
   return 1
 }
@@ -511,6 +513,10 @@ ticks_close() { # view, box id, how, arguments...
   case "$how" in
     erledigt)
       [ $# -eq 1 ] || { echo "usage: close <K> erledigt <reference>" >&2; return 2; }
+      # A box of many sentences (instance/takeover.sh): no one reference stands for all of them.
+      if [ "${f[2]}" = read ]; then
+        echo "refused: $id closes only once each of its sentences was checked: gelesen <change ids> <sentence>" >&2; return 1
+      fi
       resolve_ref "$1" || { echo "not a reference: '$1' (owner/repo#N, its URL, a comment URL, owner/repo@sha or qNNN)" >&2; return 1; }
       if [ "${f[2]}" = question ] && [ "$r_kind" != question ]; then
         echo "refused: $id closes only with the question it asks for: erledigt qNNN" >&2; return 1
@@ -722,6 +728,16 @@ ticks_minimum_line() {
   [ "$s" != - ] && [ -r "$f" ] && grep -q '^minimum=yes' "$f" 2>/dev/null || return 0
   printf 'Wechsel: .agent/state/%s-restore.md ist nur die Mindestdatei, die History seit der Liste des Vorgaengers fehlt; bash .claude/hooks/session-state.sh restore --succession .agent/succession.json holt sie nach' "$s"
 }
+# A list with a holder {env, value} warns only where the variable <env> is <value>; a session without that variable is
+# warned, as with any list. The holder of the list of a cut is a plain session id. The text test first: most lists
+# carry no such holder.
+ticks_other_holder() { # view -> exit 0 when the list belongs to another session
+  local side h e v; side="$(ticks_side "$1")"
+  grep -q '"env"' "$side" 2>/dev/null || return 1
+  h="$(jq -r '.holder | objects | "\(.env // "")\t\(.value // "")"' 2>/dev/null < "$side" | tr -d '\r')"
+  e="${h%%$'\t'*}"; v="${h#*$'\t'}"
+  [[ $e =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "$v" ] && [ -n "${!e:-}" ] && [ "${!e}" != "$v" ]
+}
 ticks_guard() {
   local reg f view out b n warned="" counts="" proj line mini
   local -A seen=()
@@ -739,6 +755,7 @@ ticks_guard() {
       case "$b" in *-save.md | *-restore.md) b="${b%-save.md}"; [ "${b%-restore.md}" = "$TICKS_SESSION" ] || continue ;; esac
       case "$view" in */.agent/state/ticks/*/cut-*.md) b="${view%/cut-*}"; [ "${b##*/}" = "$TICKS_SESSION" ] || continue ;; esac
     fi
+    ticks_other_holder "$view" && continue
     # A registered list without its side list counts too: only the tool ends a registration.
     out="$(ticks_guard_lines "$view")"
     if [ -z "$out" ]; then rm -f "$f"; continue; fi

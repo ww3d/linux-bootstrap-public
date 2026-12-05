@@ -106,6 +106,9 @@ parts=(
   'PARITY_PART=10/12 pre-tool-parity'
   'PARITY_PART=11/12 pre-tool-parity'
   'PARITY_PART=12/12 pre-tool-parity'
+  'instance-takeover'
+  'instance-takeover-runs'
+  'instance-hour-list'
 )
 listed=" ${parts[*]} " rest=""
 for f in "$here"/cases/*.sh; do

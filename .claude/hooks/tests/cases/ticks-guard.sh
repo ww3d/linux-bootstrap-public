@@ -109,4 +109,22 @@ printf 'predecessor=p\nat=2026-12-01T00:10:00Z\n' > "$dn"
 out="$(stop_once)"
 if ! has_text 'Mindestdatei' "$out"; then ok "  a full restore rewrites the .done: no warning" "silent"; else bad "  a full restore rewrites the .done: no warning" "$out" "silent"; fi
 
+echo "== a list with a holder {env, value} warns the holder's session alone (ww3d/playbook#688, PR 3) =="
+rm -rf "$t/proj/.agent"
+jq -n '{title: "Halter", holder: {env: "TICKS_T_HOLDER", value: "rcs_a"},
+  boxes: [{key: "h1", title: "Kasten des Halters", carriers: [], changes: [{kind: "x", serverId: "h1", at: "2026-11-20T00:00:00Z"}]}]}' > "$t/holder.spec.json"
+bash "$ticks" open "$t/holder.md" "$t/holder.spec.json" > /dev/null
+out="$(TICKS_T_HOLDER=rcs_a guard_says)"
+if has_text '1 offene Punkte in' "$out"; then ok "the holder is warned" "warned"; else bad "the holder is warned" "$out" "warned"; fi
+expect "another session is not warned" "" "$(TICKS_T_HOLDER=rcs_b guard_says)"
+expect "  its registration stays" 1 "$(find "$t/proj/.agent/state/ticks/open" -type f 2>/dev/null | wc -l | tr -d ' ')"
+out="$(guard_says)"
+if has_text '1 offene Punkte in' "$out"; then ok "a session without the variable is warned" "warned"; else bad "a session without the variable is warned" "$out" "warned"; fi
+expect "  the side list keeps the holder" "TICKS_T_HOLDER rcs_a" "$(jq -r '"\(.holder.env) \(.holder.value)"' < "$t/holder.json" | tr -d '\r')"
+jq 'del(.holder)' "$t/holder.spec.json" > "$t/holder2.spec.json"; bash "$ticks" open "$t/holder2.md" "$t/holder2.spec.json" > /dev/null
+out="$(TICKS_T_HOLDER=rcs_b guard_says)"
+if has_text 'holder2.md' "$out"; then ok "a list without a holder warns every session" "warned"; else bad "a list without a holder warns every session" "$out" "warned"; fi
+expect "  its side list has no holder field" "null" "$(jq -r '.holder' < "$t/holder2.json" | tr -d '\r')"
+rm -rf "$t/proj/.agent"
+
 finish

@@ -171,6 +171,34 @@ inbox_receipt() { # how, reference
     *) return 1 ;;
   esac
 }
+# "erledigt" for a key no box stands for passes the check a box passes (ww3d/playbook#688): the reference resolves, is
+# not older than the input and holds its key or its text from rc open. Exit 0 it holds, 1 refused, 3 not checkable now;
+# the reason in inbox_why.
+# shellcheck disable=SC2154 # r_kind is set by resolve_ref in resolve.sh, which every caller sources first
+inbox_check_key() { # key, reference
+  local f item core verdict rc text
+  resolve_ref "$2" || { inbox_why="not a reference: '$2' (owner/repo#N, its URL, a comment URL, owner/repo@sha or qNNN)"; return 1; }
+  f="$(hook_mktemp inbox-open)" || { inbox_why="no temp file"; return 3; }
+  inbox_open_json "$f" || { rm -f "$f"; return 3; }
+  item="$(jq -c --arg k "$1" 'first(.items[]? | select(.key == $k))' < "$f" | tr -d '\r')"; rm -f "$f"
+  [ -n "$item" ] || { inbox_why="rc open of the seat shows no input with this key"; return 1; }
+  # rc cuts the text at 140 characters: the last word of a text that long may be half.
+  core="$(printf '%s' "$item" | jq -r '.text // "" | gsub("[\r\n]+"; " ") | if length >= 140 then sub("\\s*\\S*$"; "") else . end' | tr -d '\r')"
+  verdict="$(resolve_core_evidence "$2" "$(printf '%s' "$item" | jq -r .at | tr -d '\r')" "$(ticks_now)")"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    inbox_why="$(printf '%s' "$verdict" | jq -r .why | tr -d '\r')"
+    [ "$rc" -eq 3 ] || rc=1
+    return "$rc"
+  fi
+  text="$(printf '%s' "$verdict" | jq -r .text)"
+  ticks_id_found "$text" "$(jq -nc --arg k "$1" '{key: $k, dlv: $k}')" && return 0
+  ticks_core_found "$text" "$core"; rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) inbox_why="the text of the input is not in $(printf '%s' "$verdict" | jq -r .ref | tr -d '\r'): $core"; return 1 ;;
+    *) inbox_why="the text of the input was not compared"; return 3 ;;
+  esac
+}
 # One call of rc settle. Exit 0 acknowledged, or filed in rc's basket (exit 12); 2 refused for good (usage, or no such
 # key in the seat's book); else 1 to try again, 124 where rc did not answer in time. The reason in inbox_why.
 inbox_call() { # key, kind, proof

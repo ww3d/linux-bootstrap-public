@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "39.2.1",
-  "playbookCommit": "692ecca76988d391130337df2ccf56fb17675849",
+  "playbookVersion": "40.0.0",
+  "playbookCommit": "a33b8b56207ba764ede27888b676b332c8f42a92",
   "stacks": [
     "other"
   ],
@@ -47,7 +47,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "b032cdd67952a355893487091a41d9b626a67b1c",
+      "blob": "5466916ca8d563068017f2073db9f6d26c270434",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -175,7 +175,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/inbox.sh": {
-      "blob": "b5ed99207608fcc443d9559bbfd50989f5d542ee",
+      "blob": "3d41b449b2355154f0b6871aeb7e6c8e3e6b2e6f",
       "kind": "mirror"
     },
     ".claude/hooks/lib/mask.sh": {
@@ -231,7 +231,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/ticks.sh": {
-      "blob": "148acbd982e06d57a2939c7faa67cdadbe4475f6",
+      "blob": "2ef96ebfa856a8913ea681d5aa4570d1163e367f",
       "kind": "mirror"
     },
     ".claude/hooks/lib/tmp-guard.sh": {
@@ -275,7 +275,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/README.md": {
-      "blob": "199602957399e700ff5f4af47d73f7fcb1dd37a8",
+      "blob": "2f54b1b0996177f59cde91640cc426a9a9e2cff9",
       "kind": "mirror"
     },
     ".claude/hooks/tests/bench-split.sh": {
@@ -419,7 +419,19 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/inbox.sh": {
-      "blob": "483c8178db5498ebdca7f4f24153652cdf4551a9",
+      "blob": "fe32418f95235c74678c0c7803b058522eb0560a",
+      "kind": "mirror"
+    },
+    ".claude/hooks/tests/cases/instance-hour-list.sh": {
+      "blob": "d18bbf5cc048832d1660a48e9021382d19ac86cd",
+      "kind": "mirror"
+    },
+    ".claude/hooks/tests/cases/instance-takeover-runs.sh": {
+      "blob": "356ffa76ca8d48332b5e22e6db7407e5eca45fbd",
+      "kind": "mirror"
+    },
+    ".claude/hooks/tests/cases/instance-takeover.sh": {
+      "blob": "d481deedfa45570a66255b43375a56436a9dbf81",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/leak-gates-own.sh": {
@@ -623,7 +635,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/ticks-guard.sh": {
-      "blob": "65cc4a9a845a40a20f152183b9376b958db9351e",
+      "blob": "3d543146c85d4463283e501b0528f393317fff22",
       "kind": "mirror"
     },
     ".claude/hooks/tests/cases/ticks-lists.sh": {
@@ -731,7 +743,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/tests/run-tests.sh": {
-      "blob": "5b97c0fe9d5e043db87c4eb64a930559545cc18e",
+      "blob": "cc8a143bb50470d65b91927df15122f2889245b5",
       "kind": "mirror"
     },
     ".claude/hooks/tests/save-restore-gaps-setup.sh": {
@@ -755,7 +767,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/ticks.sh": {
-      "blob": "0de696ff8b1e1bb995c973c811f3ac8dd1de2087",
+      "blob": "659e1cd2ac8b2c95d066b9a720cf5f426fc2ba55",
       "kind": "mirror"
     },
     ".claude/settings.json": {

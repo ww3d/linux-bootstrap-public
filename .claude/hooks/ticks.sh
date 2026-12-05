@@ -34,7 +34,8 @@
 #                 at any other carrier as carried, gelesen and abgelegt as info, weitergegeben as forwarded; without rc
 #                 or where it fails, the list closes with a warning and the settle is tried again at save and restore.
 #                 What a save closes itself is settled too: found at a carrier (carried), answered by rc (done)
-#                 <rc key> is a dlv_ or snt_ of rc open: its box closes with it, without one rc settles alone
+#                 <rc key> is a dlv_ or snt_ of rc open: its box closes with it, without one rc settles alone;
+#                 erledigt then needs a reference that holds the key or the input's text (exit 3: not checkable now)
 #   check         evidence edited or deleted after the tick, and comments of others the own account edited or
 #                 deleted at a carrier, reopen their box
 #   guard         the Stop check: one warning line while a registered list has an open box, never a block
@@ -43,7 +44,8 @@
 #   legacy-check  a list in the old "- [x] <box> -> <evidence>" form against the same rules
 #   --at          the time of that list (YYYY-MM-DDTHHMMZ), before the one in its name
 #   --list        the list when more than one is registered; default: the one registered list
-# Exit:   0 done, 1 refused or open, 2 usage or unreadable, 3 a box set to "[u] nicht pruefbar".
+# Exit:   0 done, 1 refused or open, 2 usage or unreadable, 3 a box set to "[u] nicht pruefbar", or close <rc key>
+#         erledigt of a key without a box that cannot be checked now (no box changes).
 # Env:    TICKS_NOW (the clock, ISO), TICKS_TIMEOUT (seconds per forge or channel call, default 20),
 #         TICKS_STOP_ACTIVE (true on the second stop of a turn), TICKS_SESSION (the guard skips save lists and
 #         restore files of other sessions), TICKS_WARNED (the counts of the guard's last warning; same counts: silent),
@@ -61,7 +63,7 @@ here="${BASH_SOURCE[0]%/*}"
 # shellcheck source=SCRIPTDIR/lib/ticks.sh
 . "$here/lib/ticks.sh"
 
-usage() { sed -n '8,55p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '8,56p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # The one registered list, when no --list names one; a list registered under two spellings of its path is one.
 pick_list() {
@@ -123,6 +125,11 @@ case "$cmd" in
       if [ -z "$box" ]; then
         inbox_receipt "${args[1]}" "${args[*]:2}" || { echo "how: erledigt, gelesen, abgelegt or weitergegeben" >&2; exit 2; }
         inbox_there || { echo "refused: $key stays open: $inbox_why" >&2; exit 1; }
+        if [ "${args[1]}" = erledigt ]; then
+          [ ${#args[@]} -eq 3 ] || { echo "usage: close <rc key> erledigt <reference>" >&2; exit 2; }
+          inbox_check_key "$key" "${args[2]}"; rc=$?
+          [ "$rc" -eq 0 ] || { echo "refused: $key stays open: $inbox_why" >&2; exit "$rc"; }
+        fi
         inbox_call "$key" "$inbox_kind" "$inbox_proof" || { echo "refused: $key stays open: $inbox_why" >&2; exit 1; }
         echo "$key settled in rc (${inbox_kind#--}); no box of a list stands for it"; exit 0
       fi

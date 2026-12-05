@@ -1,5 +1,5 @@
 {
-  "playbookVersion": "39.2.1",
+  "playbookVersion": "40.0.0",
   "rules": [
     {
       "trigger": "agents",
