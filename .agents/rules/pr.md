@@ -105,13 +105,12 @@ author, on drafts too.
   while taking in `main` is proven by its generator's check at the head, which the author runs.
 - **No code in the diff** (the list: `scripts/common/test-merge-ready.ps1`, check 1): a `format`
   run line naming the head, no test run.
-- **Run limit:** a test run ends 3:00 after its command starts, build included; the script
-  `scripts/common/invoke-guarded-run.ps1` enforces it, not the session: it ends the run with every
-  child process, names the running tests, exits 124. Exempt: a nightly, e2e or integration run
-  (own `-Kind`, limit twice the longest of the last five green runs) and, until a repo splits it, the
-  one full run before a build or release; split, it runs in parts of at most 150 s, each a run of its own.
-  The hang guard (`hangTimeoutSec`, test-limits config: 3 x the slowest test, 30 to 150 s) ends a
-  hanging test on .NET, nextest, Jest, Vitest; Pester names the running piece.
+- **Run limit:** a test run ends 3:00 after its command starts, build included, in every repo, set by
+  the setting its tech overlay names (`.agents/tech/<stack>.md`). For PowerShell runs only, `scripts/common/invoke-guarded-run.ps1` enforces it, not the session: it ends
+  the run with every child process, names the running tests, exits 124. The tool of the language ends only the
+  tests, never a hanging build; the build time stands in the duration of the run line, a build too long shows there.
+- **A long run** — nightly, e2e, integration, the full run before a build or release — is a run of
+  its own kind with its limit named explicitly, never cut into pieces.
 - **Time budget:** full run < 3 min, fast set < 45 s, unit tests < 30 s are targets, no red test.
 - **Every run is one line under "How tested":**
 
@@ -121,9 +120,7 @@ author, on drafts too.
   Red and flaky tests by name; a run the limit ended is `red: timeout <test name[, ...]>` and never
   green; a red build is never committed. `skipped <n>` counts the tests that
   cannot run on the platform; for a `full` line `<selected>` plus `<n>` is `<total>`. A `format` or
-  `publish` line writes `-` as count; `red:` names the failed step. A split run writes one line
-  per part, `Mode full part 2/5`, same `<total>`; all parts of a head and platform, adding up to
-  it, none red, are one full run.
+  `publish` line writes `-` as count; `red:` names the failed step.
 
 ## CI Counts as Dead Org-Wide
 

@@ -27,11 +27,12 @@
       (a web session, .agents/rules/pr.md section "Forge Tooling") that source is reported
       as unavailable, never as empty.
 
-    The one exception in a tracking issue body: the lines under its heading
-    `## Hand-back` (up to the next heading of level 1 or 2) are never new
-    carrier lines. That section holds only the state of a steering session,
+    The exceptions in a tracking issue body: the lines under its headings
+    `## Hand-back` and `## Order` (up to the next heading of level 1 or 2) are never new
+    carrier lines. `## Hand-back` holds only the state of a steering session,
     no carrier (.agents/rules/controller.md, section "Controller Sessions"), and is
-    replaced at every cut. A heading inside a code fence neither opens nor
+    replaced at every cut; `## Order` holds the order's own wording, which names the files
+    it commissions and defers nothing. A heading inside a code fence neither opens nor
     ends it. Every other section, Open points included, counts as before.
 
     Lines are grouped into points: a list item, or a paragraph. A point that
@@ -201,9 +202,9 @@ $pointsOf = {
 }
 
 # The section `## Hand-back` of a tracking issue holds a steering session's state, no carrier
-# (.agents/rules/controller.md, section "Controller Sessions"), and is replaced at every cut: its lines
-# are never new carrier lines. The section runs to the next heading of level 1 or 2; a heading
-# inside a code fence neither opens nor ends it.
+# (.agents/rules/controller.md, section "Controller Sessions"), and is replaced at every cut; the section
+# `## Order` holds the order's own wording and defers nothing: their lines are never new carrier lines.
+# A section runs to the next heading of level 1 or 2; a heading inside a code fence neither opens nor ends it.
 function Clear-HandBackLine {
     param([string[]] $Lines, [bool[]] $IsNew)
     $inSection = $false
@@ -219,7 +220,7 @@ function Clear-HandBackLine {
         }
         if ($Lines[$i] -match $fencePattern) { $inFence = -not $inFence }
         elseif (-not $inFence -and $Lines[$i] -match '^\s{0,3}#{1,2}\s') {
-            $inSection = $Lines[$i] -match '^\s{0,3}##\s+Hand-back\s*$'
+            $inSection = $Lines[$i] -match '^\s{0,3}##\s+(?:Hand-back|Order)\s*$'
             continue
         }
         if ($inSection) { $IsNew[$i] = $false }

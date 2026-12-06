@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "42.0.1",
-  "playbookCommit": "76f18102a7489362d5ef2c6ce0de8f63178b1fea",
+  "playbookVersion": "43.1.1",
+  "playbookCommit": "b33bf1c00329cb743da837a4ea5f5c68d9f6374c",
   "stacks": [
     "other"
   ],
@@ -23,7 +23,7 @@
       "kind": "mirror"
     },
     ".agents/rules/code.md": {
-      "blob": "2332c5bf9e0c1e385ec9610fcbf4247b30bddbe9",
+      "blob": "3969ee50cc0b6e948decd6e9b87554e8ca43a73b",
       "kind": "mirror"
     },
     ".agents/rules/controller.md": {
@@ -39,11 +39,11 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "bbb8451c98a369d0c2f486246e0fe46086565700",
+      "blob": "2ce121699a420701d68bd2af6240f9de0b53c62a",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "1f62180c14465e5300c7afcb705e82c21ee5449a",
+      "blob": "92c6b3f5e293902964779fed61a3adab8674280d",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
@@ -59,7 +59,7 @@
       "kind": "mirror"
     },
     ".agents/session-kinds.json": {
-      "blob": "1061d48e1deb8aff98b1458e55d67c3fd60cb33a",
+      "blob": "8892fb72905b3e160fab63895d97a1424220970b",
       "kind": "mirror"
     },
     ".agents/state-labels.json": {
@@ -279,7 +279,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "24f5c9dd8cb7ab2a5d4087d1b5a9d37eaa5ebc88",
+      "blob": "3029d0b32b3de0652033bd8f57d624049b02deb2",
       "kind": "mirror"
     },
     "scripts/common/check-terminology.ps1": {
@@ -299,7 +299,7 @@
       "kind": "mirror"
     },
     "scripts/common/find-moved-fixes.ps1": {
-      "blob": "77907bb4690823316def453aec9b8755ac11a928",
+      "blob": "32400998d48e13fb9cf22bc778d6dfaa7373bb0e",
       "kind": "mirror"
     },
     "scripts/common/forbidden-terms.txt": {
@@ -347,7 +347,7 @@
       "kind": "mirror"
     },
     "scripts/common/get-rejected-points.ps1": {
-      "blob": "82dd0d2e10637b908366f30bb6e70528350d5a32",
+      "blob": "3774e604123f436afbc4ff0f0b91940d1261ee5f",
       "kind": "mirror"
     },
     "scripts/common/get-rest-items.ps1": {
@@ -391,7 +391,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-applied-suggestions.ps1": {
-      "blob": "ff685aa06470cbdad7c0b2733e701d88e9988689",
+      "blob": "57747998f5d6e02d330cf52a34b5713370278fa4",
       "kind": "mirror"
     },
     "scripts/common/test-ledger.ps1": {
@@ -407,11 +407,11 @@
       "kind": "mirror"
     },
     "scripts/common/test-pr-form.ps1": {
-      "blob": "84b4e936232cd051edf11de3a870ec1463566ae8",
+      "blob": "672c79b241c793aaa578a2c6893c0451e0c61768",
       "kind": "mirror"
     },
     "scripts/common/test-pure-catch-up.ps1": {
-      "blob": "ff4a985d9dc7f962ac503ee1aea95f019bb42a85",
+      "blob": "1776a2ff454b7bb18a0bb514a8dc54c41193d538",
       "kind": "mirror"
     },
     "scripts/common/test-question-markers.ps1": {

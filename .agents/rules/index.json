@@ -1,5 +1,5 @@
 {
-  "playbookVersion": "42.0.1",
+  "playbookVersion": "43.1.1",
   "rules": [
     {
       "trigger": "agents",
@@ -29,7 +29,7 @@
       "trigger": "code",
       "path": ".agents/rules/code.md",
       "readBefore": "writing code",
-      "budgetTokens": 2660
+      "budgetTokens": 2740
     },
     {
       "trigger": "controller",

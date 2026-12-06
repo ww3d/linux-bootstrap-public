@@ -128,10 +128,16 @@ $ErrorActionPreference = 'Stop'
 # Native output decoded as UTF-8, whatever the console code page.
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
 # One git question to the working copy at -Root; Ok is false when git or the object is missing.
+# $Feed, where given, goes to git's standard input as UTF-8: a long list of paths stays off the command line.
 $git = {
-    param([string[]] $GitArgument)
+    param([string[]] $GitArgument, $Feed)
     try {
-        $text = & $withUtf8Output { param($Argument) & git -C $Root -c core.quotepath=off @Argument 2>$null } $GitArgument
+        $text = & $withUtf8Output {
+            param($Argument, $Text)
+            if ($null -eq $Text) { & git -C $Root -c core.quotepath=off @Argument 2>$null; return }
+            $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            $Text | & git -C $Root -c core.quotepath=off @Argument 2>$null
+        } $GitArgument $Feed
         $exitCode = $LASTEXITCODE
     } catch {
         $text = @()
@@ -159,14 +165,41 @@ $isGenerated = {
     $attribute.Ok -and "$($attribute.Line | Select-Object -First 1)" -match ': linguist-generated: (set|true)\s*$'
 }
 # The three checks leave each conflicted file out; the both-sides proof below takes it over.
-$skipSpec = @($ledgerSpec)
+$skipPath = @()
+# The tree of a commit or tree without the conflicted paths the checks leave out, '' where git fails. A temporary
+# index drops them: their names go over standard input, as pathspecs on the command line a large PR would burst
+# the Windows limit of 32,767 characters. Without such paths the tree-ish stays as it is, and no process starts.
+$treeWithout = {
+    param([string] $Tree)
+    if ($skipPath.Count -eq 0) { return $Tree }
+    $index = Join-Path ([IO.Path]::GetTempPath()) "pure-catch-up-$([guid]::NewGuid().ToString('N')).index"
+    $outer = $env:GIT_INDEX_FILE
+    $env:GIT_INDEX_FILE = $index
+    try {
+        if (-not (& $git @('read-tree', $Tree)).Ok) { return '' }
+        if (-not (& $git @('update-index', '--force-remove', '-z', '--stdin') (($skipPath -join "`0") + "`0")).Ok) { return '' }
+        $written = & $git @('write-tree')
+        if ($written.Ok) { "$($written.Line | Select-Object -First 1)".Trim() } else { '' }
+    } finally {
+        $env:GIT_INDEX_FILE = $outer
+        Remove-Item -LiteralPath $index -Force -ErrorAction SilentlyContinue
+    }
+}
+# Whether two trees or commits differ nowhere outside the ledger files and the conflicted paths.
+$sameOutside = {
+    param([string] $One, [string] $Other)
+    $a = & $treeWithout $One
+    $b = & $treeWithout $Other
+    [bool]($a -and $b -and (& $git @('diff', '--quiet', '--ignore-submodules=none', $a, $b, '--', ':/', $ledgerSpec)).Ok)
+}
 $patchIdOf = {
     param([string] $Tip, [string] $Basis)
+    $from = & $treeWithout $Basis
+    $to = & $treeWithout $Tip
     $diffArgument = @('-C', $Root, '-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
-        '--no-renames', '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/', '--binary', '-U3', $Basis, $Tip, '--', ':/') +
-        $skipSpec
+        '--no-renames', '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/', '--binary', '-U3', $from, $to, '--', ':/', $ledgerSpec)
     # pwsh pipes the bytes between two native commands unchanged.
-    $line = @(& git @diffArgument 2>$null | & git -C $Root patch-id --verbatim 2>$null)
+    $line = @(if ($from -and $to) { & git @diffArgument 2>$null | & git -C $Root patch-id --verbatim 2>$null })
     $global:LASTEXITCODE = 0
     if ($line.Count -gt 0 -and "$($line[0])" -match '^([0-9a-f]{40,64})\s') { $Matches[1] } else { '' }
 }
@@ -262,7 +295,7 @@ $mergesWhy = {
             return "merge $(& $short $merge) resolved a conflict$(if ($foreign) { " in $($foreign -join ', ')" })"
         }
         $sameTree = if ($conflict.Count -eq 0) { "$($built.Line[0])".Trim() -eq $tree } else {
-            (& $git (@('diff', '--quiet', '--ignore-submodules=none', "$($built.Line[0])".Trim(), $tree, '--', ':/') + $skipSpec)).Ok
+            & $sameOutside "$($built.Line[0])".Trim() $tree
         }
         if (-not $sameTree) { return "merge $(& $short $merge) differs from the conflict-free merge of its parents" }
     }
@@ -311,7 +344,7 @@ if ($missing.Count -gt 0) {
                 $resolved += $versionPath
             }
             $replayConflicted = @($resolved) + @($generated)
-            $skipSpec += @($replayConflicted | ForEach-Object { ":(top,exclude,literal)$_" })
+            $skipPath = @($replayConflicted)
             $oldId = & $patchIdOf $reviewedSha $oldBase
             $newId = & $patchIdOf $headSha $newBase
             # A release PR changes only version and changelog: with both left out, the other proofs decide alone.
@@ -324,7 +357,7 @@ if ($missing.Count -gt 0) {
                 $patchId = $newId
                 $reason = & $mergesWhy
                 $replayTree = "$($replay.Line[0])".Trim()
-                if (-not $reason -and -not (& $git (@('diff', '--quiet', '--ignore-submodules=none', $replayTree, $headSha, '--', ':/') + $skipSpec)).Ok) {
+                if (-not $reason -and -not (& $sameOutside $replayTree $headSha)) {
                     $reason = 'the head differs from the reviewed change on the new base (code moved or added after the review)'
                 }
                 if (-not $reason -and $resolved.Count -gt 0) { $reason = & $bothSidesWhy $oldBase $reviewedSha $newBase $headSha $resolved }

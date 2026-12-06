@@ -1,7 +1,7 @@
 ---
 trigger: code
 read-before: writing code
-budgetTokens: 2660
+budgetTokens: 2740
 ---
 
 Read before: writing code
@@ -79,18 +79,19 @@ user or machine scope, a scheduled task, any folder outside the run's folder, sy
 `%LOCALAPPDATA%` included. A variable set in the run's own process is fine. A test whose subject is
 such behavior runs against a stand-in (an interface, a fake), never against the machine.
 
-- **The test run sets the temp folder.** Before any test starts, the repository's test entry point
-  (its test script or build target) points `TMP`, `TEMP` and `TMPDIR` at the run's folder inside the
-  build's output folder, default `artifacts/tmp/<run>/` under the git-ignored `artifacts/`. Where the
-  repo's versioning or build tool defines the output structure, its folder wins.
+- **The run's temp folder comes from the stack's means** — Atlas for .NET. Before any test starts,
+  `TMP`, `TEMP` and `TMPDIR` point at the run's folder inside the build's output folder, default
+  `artifacts/tmp/<run>/` under the git-ignored `artifacts/`. Where the repo's versioning or build
+  tool defines the output structure, its folder wins.
 - **Package smoke tests get a named folder of their own** in the same output folder, and their
   isolation comes from the lookup paths: no repository file, package cache or parent `node_modules`
   on any lookup path of the smoke run.
 - Locations a tool fixes inside the repository, and toolchain caches the restore writes, are the named
   exceptions per stack (`docs/common/ci.md` § "Testordner je Stack").
-- **Cleanup happens at the next start, not only at the end:** the entry point removes earlier runs'
-  folders that no running process holds any more (a lock on a marker file the OS releases with the
-  process).
+- **Cleanup happens at the next start, not only at the end,** through the same means: the entry point
+  removes earlier runs' folders that no running process holds any more.
+- Where the stack has no such means, neither of the two asks for a script of the repo's own; one the
+  repo already has keeps doing it (§ "Build Tools").
 
 ## Tests and Time
 
@@ -102,8 +103,8 @@ tool per stack).
   instantly instead of passing.
 - **Waiting on another thread or process** is waiting on a signal (an event, the process exit),
   never "look again after X seconds".
-- **A wall-clock deadline is only the run's hang guard** (`.agents/rules/pr.md` § "Test Runs") — it
-  aborts a test that hangs — and never a condition a test has to meet.
+- **A wall-clock deadline is only the run limit** (`.agents/rules/pr.md` § "Test Runs") — it ends a
+  run that hangs — and never a condition a test has to meet.
 - **A test that must measure real time** (a performance budget, a real process start) is its own
   group: marked as such in the repo's own way, run alone and outside the normal run, never in
   parallel with other tests. Only there real time is allowed.
@@ -131,16 +132,18 @@ Dependabot) before the org CI runs in production.
 
 ## Build Tools
 
-The build installs the tools it needs in the exact version pinned in the repo — through the stack's
-build SDK, else the repo's build script — each version in one place: the stack's manifest, else
-`tools` in `global.json`.
+The tools a build needs are pinned in the repo at their exact version, each in one place: the
+stack's standard file, which its tech overlay names. Atlas installs them where it builds the stack,
+else the stack's standard tool from that file — no build script of the repo's own for it.
 
+- A build script a repo already has stays until Atlas' part for its stack is there; no new one is
+  added. A step that generates files for the product stands in the project file.
 - User- or repo-local only, never admin or machine-wide; a way that needs admin stops with the exact
   command.
-- One check-only switch: check, stop with the exact command; the same without network.
 - Platform toolchains (SDK, Visual Studio, compiler) are only checked; a missing one is reported
   with the exact command.
-- One log line per tool: `<name> <version> (installed|kept)`.
+- A script that stays: one check-only switch — check, stop with the exact command, the
+  same without network — and one log line per tool: `<name> <version> (installed|kept)`.
 
 ## Simplicity
 

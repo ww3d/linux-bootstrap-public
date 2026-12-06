@@ -353,15 +353,23 @@ if (-not $reason -and $suggestion.Count -gt 0) {
         if ($back.Ok -or $versionOnly) { $prTree = "$($back.Line[0])".Trim() } else { $reason = 'the PR does not separate from the base without a conflict' }
     }
 }
-# mode, type and blob id of each path in a tree, in one `ls-tree` for all paths; a path missing there has no key.
+# mode, type and blob id of each path in a tree, one `ls-tree` per round of paths; a path missing there has no key.
 # A path with another asked path inside it would be listed by its content instead of its own entry: it is asked alone.
 $entriesOf = {
     param([string] $Tree, [string[]] $Path)
     $entry = [System.Collections.Generic.Dictionary[string, pscustomobject]]::new([StringComparer]::Ordinal)
     $alone = @($Path | Where-Object { $outer = "$_/"; @($Path | Where-Object { $_.StartsWith($outer, [StringComparison]::Ordinal) }).Count -gt 0 })
     $round = [System.Collections.Generic.List[string[]]]::new()
-    $together = [string[]]@($Path | Where-Object { $_ -cnotin $alone })
-    if ($together.Count -gt 0) { $round.Add($together) }
+    # The paths go to git as arguments, so a round stays under 16,000 characters
+    # (the Windows command line ends at 32,767).
+    $piece = [System.Collections.Generic.List[string]]::new()
+    $length = 0
+    foreach ($item in @($Path | Where-Object { $_ -cnotin $alone })) {
+        if ($piece.Count -gt 0 -and $length + $item.Length + 1 -gt 16000) { $round.Add($piece.ToArray()); $piece.Clear(); $length = 0 }
+        $piece.Add($item)
+        $length += $item.Length + 1
+    }
+    if ($piece.Count -gt 0) { $round.Add($piece.ToArray()) }
     foreach ($item in $alone) { $round.Add([string[]]@($item)) }
     foreach ($ask in $round) {
         $found = & $gitBytes (@('ls-tree', '-z', '--full-tree', $Tree, '--') + $ask)

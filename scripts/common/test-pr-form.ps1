@@ -124,9 +124,15 @@ $add = {
     param([string] $Point, [string] $Text, [string] $Where = '')
     $finding.Add([pscustomobject]@{ Point = $Point; Where = $Where; Text = $Text })
 }
+# $Feed goes to git's standard input as UTF-8: a list as long as a PR's paths would burst the Windows command line.
 $git = {
-    param([string[]] $GitArgument)
-    $text = & $withUtf8Output { param($Argument) & git -C $Root -c core.quotepath=off @Argument 2>$null } $GitArgument
+    param([string[]] $GitArgument, $Feed)
+    $text = & $withUtf8Output {
+        param($Argument, $Text)
+        if ($null -eq $Text) { & git -C $Root -c core.quotepath=off @Argument 2>$null; return }
+        $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $Text | & git -C $Root -c core.quotepath=off @Argument 2>$null
+    } $GitArgument $Feed
     $exitCode = $LASTEXITCODE
     $global:LASTEXITCODE = 0
     [pscustomobject]@{ Ok = $exitCode -eq 0; Line = @($text) }
@@ -276,9 +282,11 @@ for ($i = 0; $i -lt $token.Count; $i++) {
 }
 $generated = @{}
 if ($changed.Count -gt 0) {
-    $attr = & $git (@('check-attr', '--source', $baseRef, 'linguist-generated', '--') + @($changed | ForEach-Object { $_.Path }))
+    # NUL-separated both ways: any path name survives; the line break pwsh adds after the input is one stray record.
+    $attr = & $git @('check-attr', '-z', '--stdin', '--source', $baseRef, 'linguist-generated') ((@($changed.Path) -join "`0") + "`0")
     if (-not $attr.Ok) { $unread.Add('git check-attr failed; generated files count towards the size') }
-    foreach ($row in $attr.Line) { if ("$row" -match '^(.*): linguist-generated: (set|true)$') { $generated[$Matches[1]] = $true } }
+    $field = "$($attr.Line -join "`n")" -split "`0"
+    for ($i = 0; $i + 2 -lt $field.Count; $i += 3) { if ($field[$i + 2] -in 'set', 'true') { $generated[$field[$i]] = $true } }
 }
 $counted = @($changed | Where-Object { $_.Path -notmatch $tests -and -not $generated.ContainsKey($_.Path) -and -not ($_.Rename -and $_.Lines -eq 0) })
 $sumLines = 0

@@ -51,7 +51,6 @@ $ErrorActionPreference = 'Stop'
 
 $file = @(& (Join-Path $PSScriptRoot 'get-ledger-file.ps1') -Path $Path)
 
-$groupOf = @{ rejected = 'rejected'; deferred = 'deferred' }
 $value = {
     param([hashtable] $Line, [string] $Key)
     if ($Line.ContainsKey($Key)) { "$($Line[$Key])" } else { '' }
