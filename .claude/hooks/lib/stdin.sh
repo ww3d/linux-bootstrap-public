@@ -40,7 +40,7 @@ read_hook_payload() {
 }
 
 # One warning per hook and Claude Code session: the marker is keyed by the hook's file name and the parent
-# process (Claude Code itself, which `pb-hook pre-tool` names in PB_HOOK_CALLER; there is no session id to key on
+# process (Claude Code itself, which `pb hook pre-tool` names in PB_HOOK_CALLER; there is no session id to key on
 # when the payload is the thing missing). A
 # marker folder that cannot be written costs only a repeated warning, never the fail-open exit.
 _hook_noinput_once() {

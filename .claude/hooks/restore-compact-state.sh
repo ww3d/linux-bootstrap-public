@@ -20,9 +20,9 @@
 #   writer lib/restore.sh (sections and byte limits there): restore.md at most 10,000 bytes, restore-all.md the whole
 #   view of the cut's list ticks/<session>/cut-<n>.md, every entry verbatim.
 #
-# The session reads restore.md and .agents/rules/chat.md in full - pb-hook pre-tool holds its tool calls until
+# The session reads restore.md and .agents/rules/chat.md in full - pb hook pre-tool holds its tool calls until
 # then (the lock <gate>/<session>-compact-lock, `need=compact.restore <path>`, `need=chat <path>`) - and carries
-# or closes each open entry of the cut's list with ticks.sh close; pb-hook stop warns at the turn end while one is
+# or closes each open entry of the cut's list with ticks.sh close; pb hook stop warns at the turn end while one is
 # open (ticks.sh count).
 # The marker <gate>/<session>-cut-pending starts the report after the cut (session-state.sh report); a marker an
 # earlier compaction left is reported first, with done false. Then it is written with restore=pending, before the
@@ -433,7 +433,7 @@ else
     > "${gate_dir}/${session}-compact-lock" 2>/dev/null || rs_unwritten "${gate_dir}/${session}-compact-lock"
   # The report below gets its own 10 s: the budget of 75 s and these stay under the 90 s of settings.json.
   report_s=10
-  # The marker of this compaction: pb-hook stop turns it into the report once the restore is done.
+  # The marker of this compaction: pb hook stop turns it into the report once the restore is done.
   printf 'cut=compact\ncutId=%s\ncutAt=%s\nat=%s\nfrom=%s\ntranscript=%s\nrestore=%s\nneed=compact.restore\n%s%sstopHolds=0\n' \
     "$cut_id" "$cut_at" "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" "$lines" "$transcript" "$restore" "${chat:+need=chat$'\n'}" \
     "$incomplete" > "$cut_marker" 2>/dev/null || rs_unwritten "$cut_marker"
@@ -447,7 +447,7 @@ else
 fi
 [ -z "$receipt" ] || hint="$hint $receipt."
 both="it is"; [ -z "$chat" ] || { hint="$hint Read $chat in full as well: the next answer to the maintainer follows it."; both="both are"; }
-hint="$hint Until $both read in full, pb-hook pre-tool holds this session's tool calls; while a box stays open, pb-hook stop warns at the turn end. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $shown; a tick written by hand counts as open."
+hint="$hint Until $both read in full, pb hook pre-tool holds this session's tool calls; while a box stays open, pb hook stop warns at the turn end. Carry each box to a carrier or close it with bash .claude/hooks/ticks.sh close <id> erledigt <reference> | gelesen <change ids> <sentence why nothing is to do> | ungeprueft <reason> --list $shown; a tick written by hand counts as open."
 [ -z "$note" ] || hint="$hint Only partly written: $note."
 # What this hook could not write is said, to the session and to the maintainer (ww3d/playbook#764).
 [ -z "$rs_fail" ] || hint="$hint Not written: $rs_fail."

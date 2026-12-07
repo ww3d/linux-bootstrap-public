@@ -16,7 +16,7 @@
 #   + CLAUDE.md    (repo)   5d6e7f8   read           <- loaded by the start
 #   Rules 0 of 10 read · Skills 7 · Stop hook on
 #   Memory: — (not available in this environment)
-#   pb-hook fehlt — Reparatur: …         <- only where the program is missing or outdated
+#   pb fehlt — Reparatur: …         <- only where the program is missing or outdated
 #   Newer playbook version: v24.2.0       <- only on a fresh start, where the network answers
 #   ──────────────────────────────────────────────
 #
@@ -25,7 +25,7 @@
 # core.agents) for the session - after a compaction too, which injects them again. The audit head is
 # no part of the start: the trigger audit reads it (.agents/rules/audit.md). A missing AGENTS.md is
 # a sync error, a missing CLAUDE.md is "missing". A receipt a session writes by hand (no hook) and a
-# line it adds for a rule file it read later are checked by the Stop hook pb-hook stop against
+# line it adds for a rule file it read later are checked by the Stop hook pb hook stop against
 # the read record. What an environment cannot
 # see is reported as "— (not available in this environment)", never silently dropped.
 #
@@ -33,7 +33,7 @@
 # per-file git/awk/grep chain outgrows the 30 s timeout on a repository with
 # many docs (issue ww3d/playbook#275). Hence: one `git
 # hash-object` for the core files, one `jq` for the settings files, bash builtins
-# for everything else, one bounded `git ls-remote` for the version check, and for pb-hook a `cmp` and its
+# for everything else, one bounded `git ls-remote` for the version check, and for pb a `cmp` and its
 # `--version` (a copy only where it differs).
 #
 # Idempotent, set -euo pipefail, never aborts on a missing file.
@@ -49,7 +49,7 @@ slurp() { # var, file
   printf -v "$1" '%s' "${_text//$'\r'/}"
 }
 
-# --- pb-hook: this platform's program beside the hooks, once per session -------------
+# --- pb: this platform's program beside the hooks, once per session -------------
 # A copy that is already the same stays; a missing or outdated one is one line in the receipt, never an abort.
 pb_line=""
 pb_dir="$ROOT/.claude/hooks/bin"
@@ -59,12 +59,12 @@ if [ -d "$pb_dir" ] && . "${BASH_SOURCE[0]%/*}/lib/pb-copy.sh" 2>/dev/null; then
   if [ -f "$pb_source" ] && ! cmp -s "$pb_source" "$pb_copy" 2>/dev/null; then pb_copy_write; fi
   pb_want=""; slurp pb_want "$pb_dir/VERSION"; pb_want="${pb_want//[[:space:]]/}"
   if [ ! -f "$pb_copy" ]; then
-    pb_line="pb-hook fehlt"
+    pb_line="pb fehlt"
   else
     pb_have="$("$pb_copy" --version 2>/dev/null || true)"
-    pb_re='^pb-hook ([0-9]+\.[0-9]+\.[0-9]+)\+'
+    pb_re='^pb ([0-9]+\.[0-9]+\.[0-9]+)\+'
     if [[ $pb_have =~ $pb_re ]]; then pb_have="${BASH_REMATCH[1]}"; else pb_have="ohne Version"; fi
-    [ "$pb_have" = "$pb_want" ] || pb_line="pb-hook ${pb_have} statt ${pb_want:-unbekannt}"
+    [ "$pb_have" = "$pb_want" ] || pb_line="pb ${pb_have} statt ${pb_want:-unbekannt}"
   fi
   [ -z "$pb_line" ] || pb_line="${pb_line} — Reparatur: git checkout -- .claude/hooks/bin, dann die Session neu starten"
 fi
@@ -271,7 +271,7 @@ gate_jq='$ARGS.positional[] | (fromjson? // null) as $s
   | if ($s | type) != "object" then "invalid"
     else ["ok",
           ([$s.hooks?.Stop?[]?.hooks?[]? | objects | [.command?, .args?[]?] | map(strings) | join(" ")
-            | if test("/pb-hook(\\.exe)? stop$") then "program" elif test("require-receipt\\.sh") then "script"
+            | if test("/pb(\\.exe)? hook stop$") then "program" elif test("require-receipt\\.sh") then "script"
               else empty end] | unique | join("+") | if . == "" then "-" else . end),
           ($s.disableAllHooks | tostring), ($s.allowManagedHooksOnly | tostring),
           ([$s.hooks? | objects | to_entries[] | .key as $e
@@ -343,7 +343,7 @@ case "$kinds" in
 esac
 case "$kinds" in
   *program*)
-    stop_file=".claude/hooks/bin/pb-hook"; case "${OSTYPE:-}" in msys*|cygwin*) stop_file="${stop_file}.exe" ;; esac
+    stop_file=".claude/hooks/bin/pb"; case "${OSTYPE:-}" in msys*|cygwin*) stop_file="${stop_file}.exe" ;; esac
     [ -r "${ROOT}/${stop_file}" ] || gate_parts+=("${stop_file} missing or unreadable") ;;
 esac
 

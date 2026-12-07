@@ -715,7 +715,7 @@ ticks_guard_lines() { # view -> one line per open box on stdout
     || { printf '? side list not readable: %s\n' "$side"; }
   rm -f "$copy"
 }
-# The open boxes of one list (pb-hook stop, the report after a cut): a number on stdout.
+# The open boxes of one list (pb hook stop, the report after a cut): a number on stdout.
 ticks_guard_count() { # view
   ticks_guard_lines "$1" | grep -c . || true
 }
@@ -785,7 +785,7 @@ ticks_guard() {
   # The minimum file warns every turn, apart from the open boxes (the counts above do not silence it).
   [ -z "$mini" ] || line="${line:+$line | }$mini"
   [ -n "$line" ] || return 0
-  # TICKS_PLAIN: the bare line for pb-hook stop, which folds it into its own message without another jq.
+  # TICKS_PLAIN: the bare line for pb hook stop, which folds it into its own message without another jq.
   if [ -n "${TICKS_PLAIN:-}" ]; then printf '%s\n' "$line"; else jq -cn --arg l "$line" '{systemMessage: $l}' || true; fi
 }
 

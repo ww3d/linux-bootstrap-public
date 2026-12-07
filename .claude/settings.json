@@ -12,7 +12,7 @@
           {
             "type": "command",
             "shell": "bash",
-            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/read-confirm.sh\"",
+            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/place-pb-copy.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/place-pb-copy.sh\" start; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/place-pb-copy.sh\" start",
             "timeout": 30
           }
         ]
@@ -60,8 +60,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
             "args": [
+              "hook",
               "prompt"
             ],
             "timeout": 30,
@@ -76,8 +77,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
             "args": [
+              "hook",
               "pre-tool"
             ],
             "timeout": 30,
@@ -91,8 +93,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
             "args": [
+              "hook",
               "post-tool"
             ],
             "timeout": 30
@@ -105,8 +108,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
             "args": [
+              "hook",
               "stop"
             ],
             "timeout": 60
@@ -123,8 +127,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
             "args": [
+              "hook",
               "announce"
             ],
             "timeout": 30
@@ -135,8 +140,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb-hook",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
             "args": [
+              "hook",
               "announce",
               "--rewake"
             ],

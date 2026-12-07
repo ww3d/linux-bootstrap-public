@@ -649,7 +649,7 @@ $docOnly = '(?i)^docs/|^(?!(AGENTS|CLAUDE)\.md$)[^/]+\.md$'
 # .claude/settings.json the wave generates per consumer (New-ConsumerClaudeSetting, ww3d/playbook#400); a hand edit
 # there is overwritten by the next wave and reported as drift (Get-ConsumerDrift).
 $syncPath = '^(\.agents/(rules/index|core-rules|session-kinds|state-labels|manifest|config/ticks)\.json|scripts/common/.*|\.claude/settings\.json|' +
-'\.claude/hooks/bin/(SHA256SUMS|VERSION|\.gitattributes|\.gitignore|linux-x64/pb-hook|win-x64/pb-hook\.exe)|\.claude/hooks/(guard-kill|read-confirm|record-rule-read|require-receipt|require-rule-read|' +
+'\.claude/hooks/bin/(SHA256SUMS|VERSION|\.gitattributes|\.gitignore|linux-x64/pb|win-x64/pb\.exe)|\.claude/hooks/(guard-kill|read-confirm|record-rule-read|require-receipt|require-rule-read|' +
 'save-compact-state|restore-compact-state|remind-before-compact|block-announce-end|guard-shared-tmp|require-live-state|session-state|place-pb-copy)\.sh|\.claude/hooks/(lib|tests)/.*)$'
 $consumerMark = '.agents/manifest.json'
 # The mark decides only over a file of the wave, so it is read once, at the first one the gate meets.

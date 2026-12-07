@@ -3,12 +3,12 @@ description: Quittiere den Lesestand als Lese-Quittung (Version, Pruefsummen, Ru
 ---
 
 Zeige den aktuellen Lesestand dieser Session — denselben Block, den der
-SessionStart-Hook `read-confirm.sh` zu Session-Beginn dem Menschen als `systemMessage`
+SessionStart-Hook (`pb hook start`) zu Session-Beginn dem Menschen als `systemMessage`
 zeigt, hier auf Zuruf ("was hast du gelesen"). Die Form steht in `.agents/rules/session.md` § "Session Receipt".
 
 ## Vorgehen
 
-1. Fuehre den generischen Hook aus und lies seine Ausgabe:
+1. Fuehre `read-confirm.sh` aus (derselbe Block, bis zum Ausbau erhalten) und lies seine Ausgabe:
 
    ```
    CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}" \
