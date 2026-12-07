@@ -28,6 +28,7 @@
 #   --succession  restore: the file the starting tool left (restore-compact-state.sh at the start runs it)
 #
 # Files, under <project>/.agent/state/ (git-ignored):
+#   hooks.log          one line per process a run over its time left behind: ended by force or not (state_force_left)
 #   <session>-save.md  the work list, a list of ticks.sh with its side list <session>-save.json: "- [ ] K<n> L<line>
 #                      <UTC> <art>: <text>" per candidate no carrier holds and per own report of an action (pushed,
 #                      sent, commented) without its tool call in its turn (claim); the session carries each and runs
@@ -103,6 +104,45 @@ state_sweep() { # mark -> ends every process of this session that carries it, bu
     if [ -n "$found" ]; then quiet=0; elif ((++quiet >= 3)); then break; fi
   done
 }
+# Git Bash: a bash stuck in its own start outlives the group's KILL, burns a core and holds the caller's pipe open
+# (ww3d/playbook#827). What of the run's own group still stands a second later is ended as a Windows process, and each
+# such end is one line in .agent/state/hooks.log. Only members of that group, never a process by name or number.
+state_force_left() { # group [proc-folder end-program]
+  local proc="${2:-/proc}" end="${3:-taskkill}" log="${CLAUDE_PROJECT_DIR:-$PWD}/.agent/state"
+  local look d s st g sid own cmd win run rc how
+  local -a left=()
+  case "${OSTYPE:-}" in msys*|cygwin*) ;; *) return 0 ;; esac
+  # A member keeps this shell's session; a process that got the group's number anew has one of its own.
+  { read -r s < "$proc/$$/stat"; } 2>/dev/null || return 0
+  read -r _ _ _ own _ <<< "${s##*) }"
+  for look in 1 2; do
+    left=()
+    for d in "$proc"/[0-9]*; do
+      { read -r s < "$d/stat"; } 2>/dev/null || continue
+      read -r st _ g sid _ <<< "${s##*) }"
+      if [ "$g" = "$1" ] && [ "$sid" = "$own" ] && [ "$st" != Z ]; then left+=("${d##*/}"); fi
+    done
+    [ ${#left[@]} -gt 0 ] || return 0
+    [ "$look" = 2 ] || sleep 1
+  done
+  mkdir -p "$log" 2>/dev/null
+  run="${state_run:-unknown}"
+  for d in "${left[@]}"; do
+    cmd="$({ tr '\0\n' '  ' < "$proc/$d/cmdline"; } 2>/dev/null)"; cmd="${cmd% }"
+    # Its Windows number and, in the same step, once more whether it is still a member: only that one process ends.
+    win='' s=''
+    { read -r win < "$proc/$d/winpid"; read -r s < "$proc/$d/stat"; } 2>/dev/null
+    read -r st _ g sid _ <<< "${s##*) }"
+    [ -n "$win" ] && [ "$g" = "$1" ] && [ "$sid" = "$own" ] && [ "$st" != Z ] || continue
+    # No /T and not `kill -f`: that ends descendants found by a Windows parent number, which may be anyone's by now.
+    rc=0
+    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$end" /F /PID "$win" > /dev/null 2>&1 || rc=$?
+    how='ended by force'; [ "$rc" = 0 ] || how="not ended (exit $rc of the end by force)"
+    printf '%s stuck process %s: pid %s, winpid %s, group %s, run time %ss, command %s, call %s\n' \
+      "$(date -u +%Y-%m-%dT%H%M%SZ)" "$how" "$d" "$win" "$1" "$SECONDS" "${cmd:-unknown}" "${run//[$'\r\n']/ }" \
+      2>/dev/null >> "$log/hooks.log"
+  done
+}
 state_alive() { # pid -> runs, a zombie not counted
   local s
   { read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1
@@ -118,7 +158,8 @@ if [ -z "${PLAYBOOK_STATE_BOUND:-}" ] && [ "${2:-}" != --replay ] && command -v 
     wait "$bound"; rc=$?
     kill -0 "$bound" 2>/dev/null || break
   done
-  case "$rc" in 124|137|143) kill -KILL -- "-$bound" 2>/dev/null ;; esac
+  state_run="$0 $*"
+  case "$rc" in 124|137|143) kill -KILL -- "-$bound" 2>/dev/null; state_force_left "$bound" ;; esac
   state_sweep "$mark"
   exit "$rc"
 fi
