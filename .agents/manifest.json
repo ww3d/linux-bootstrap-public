@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "43.1.1",
-  "playbookCommit": "b33bf1c00329cb743da837a4ea5f5c68d9f6374c",
+  "playbookVersion": "43.2.0",
+  "playbookCommit": "9a74bea0f0e0567c6f0f9adb649e66c62d8ebb56",
   "stacks": [
     "other"
   ],
@@ -39,11 +39,11 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "2ce121699a420701d68bd2af6240f9de0b53c62a",
+      "blob": "5db26750c0ed94a728c5c05dd79a3130e1f8d707",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "92c6b3f5e293902964779fed61a3adab8674280d",
+      "blob": "81139d689d789ed05de5cfaee03463c36937db6e",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
@@ -83,11 +83,11 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb-hook": {
-      "blob": "adc08ef230d33fe3ab734ca789e0fdd8cbf45949",
+      "blob": "5019c41a3078d1c974b56384f28bf477e89ad8be",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb-hook.exe": {
-      "blob": "d5d68aa64dce7ac3e95dbffeb23c6066d63163a5",
+      "blob": "65b91223d7014ce136d1f3b181bbc172558765c8",
       "kind": "mirror"
     },
     ".claude/hooks/lib/compaction.sh": {
@@ -279,7 +279,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "3029d0b32b3de0652033bd8f57d624049b02deb2",
+      "blob": "b0f94d4e4c62524ca6a3297e9c4446a85728edf5",
       "kind": "mirror"
     },
     "scripts/common/check-terminology.ps1": {
@@ -399,7 +399,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "47e839b9c74b50620be330833219fc2c4f5d5181",
+      "blob": "c8db642a175c061f881fefa82c429cf56e9c2be1",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {

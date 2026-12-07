@@ -103,6 +103,13 @@ author, on drafts too.
   fault put into the changed code on purpose, and a test that turns red on it.
 - **A new head owes a new run line,** a commit of review ledger files only excepted. A generated file that conflicted
   while taking in `main` is proven by its generator's check at the head, which the author runs.
+- **A base that moved without conflict is the merger's work, not the dev's:** the merger merges the base head into the
+  PR head locally, runs the affected tests plus the guard classes once at that merge stand, writes that run line
+  (Head = the merge stand, Base = the base head) and hands the stand to `scripts/common/test-merge-ready.ps1` as
+  `-MergeSha`. The approve of the PR head stays valid and no dev catch-up is asked; only a conflict goes back to the
+  dev, with a review of the delta. The merge stand is run as merged, never rebuilt or altered. A sync wave
+  (`chore/playbook-sync`, only files of the sync set) never counts as a move of the base: the gate already reads those
+  files in a consumer as no code (`scripts/common/test-merge-ready.ps1`, check 3).
 - **No code in the diff** (the list: `scripts/common/test-merge-ready.ps1`, check 1): a `format`
   run line naming the head, no test run.
 - **Run limit:** a test run ends 3:00 after its command starts, build included, in every repo, set by

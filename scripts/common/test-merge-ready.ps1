@@ -186,6 +186,13 @@
     Working copy that answers the git questions (the commits after the gated
     head, the code paths between two heads). Default: the current directory.
 
+.PARAMETER MergeSha
+    The merge stand of a base that moved without conflict (.agents/rules/pr.md, section "Test Runs"): the
+    merger's merge of the base head into the PR head, not pushed. A run line naming it counts as naming the
+    head, and its Base is the base head, so checks 1, 3 and 4 hold; check 5 still asks the approve for the
+    PR head. Counted only when the working copy at -Root shows it as a commit whose parents are the head and
+    the base head and the tree of a conflict-free merge of the two, so a merge of anything else stays red.
+
 .PARAMETER SameAccount
     The merger states that author and reviewer are one account (.agents/rules/review.md, section
     "Review Comments").
@@ -232,6 +239,7 @@ param(
     [Parameter(ParameterSetName = 'Offline')][string] $BaseClaudePath,
     [Parameter(ParameterSetName = 'Offline')][string] $ReviewCommentsPath,
     [string] $Root = '.',
+    [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string] $MergeSha,
     [switch] $SameAccount,
     [string] $FormWaive,
     [string] $FormScript,
@@ -533,9 +541,22 @@ foreach ($group in @($partLine | Group-Object { "$($_.Sha.Substring(0, [Math]::M
         })
 }
 
+# The merge stand (-MergeSha) counts only as the merge of exactly the head and the base head, with the tree that
+# git merge-tree --write-tree builds from them without a conflict: no own conflict resolution, no further edit.
+$mergeStand = ''
+if ($MergeSha -and $head -and $baseHead) {
+    $parent = @((& $git @('rev-list', '--parents', '-n', '1', $MergeSha)).Line | ForEach-Object { "$_".Trim() -split '\s+' })
+    $sameSha = { param([string] $A, [string] $B) $A.StartsWith($B, [StringComparison]::OrdinalIgnoreCase) -or $B.StartsWith($A, [StringComparison]::OrdinalIgnoreCase) }
+    if ($parent.Count -eq 3 -and (& $sameSha $parent[0] $MergeSha) -and (& $sameSha $parent[1] $head) -and (& $sameSha $parent[2] $baseHead)) {
+        $built = & $git @('merge-tree', '--write-tree', $parent[1], $parent[2])
+        $tree = & $git @('rev-parse', "$($parent[0])^{tree}")
+        if ($built.Ok -and $tree.Ok -and "$($built.Line[0])".Trim() -eq "$($tree.Line[0])".Trim()) { $mergeStand = $parent[0] }
+    }
+}
 $namesHead = {
     param([string] $Sha)
-    $Sha.Length -ge 7 -and $head.StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase)
+    $Sha.Length -ge 7 -and ($head.StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or
+        ($mergeStand -and $mergeStand.StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase)))
 }
 # Two run lines name the same head when one sha is a prefix of the other (7 to 40 characters each).
 $sameHead = {
