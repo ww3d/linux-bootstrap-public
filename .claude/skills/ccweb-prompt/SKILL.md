@@ -2,9 +2,9 @@
 name: ccweb-prompt
 description: 'Design-Session: fuehrt die Design-Runde, schreibt Decision-Log, Zeilen-Datei und Spec-Datei, legt das Tracking Issue an und pusht alles auf einen Branch; die Spec ist der Auftrag, Startzeile /dev-task [repo]#[N]. Triggert bei "prompt fuer ccweb", "bau mir einen task", "prompt fuer issue #N", "prompt generieren", "task.md bauen", "design-runde". Nur fuer GitHub-Repos.'
 metadata:
-  version: "13.1.1"
+  version: "13.2.0"
   source: ww3d/playbook
-  checksum: "sha256:3b1ffa9a8b021b77a6d312774c7cdad85e695fd280cc8118914d30d0f212eb65"
+  checksum: "sha256:0d7202a82857122341fcf99c853a46d1417dfa547f6bdd8d0844a8093d95e9dd"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -41,11 +41,8 @@ Audit nur, wenn er faellig ist — nach Skill `state-audit`.
 - Ohne pwsh: die `rejected`- und `deferred`-Zeilen der `docs/decisions/*-ledger.jsonl` lesen.
 
 - Ein Thema pro Turn, am Ende "gibt es noch was?". Nicht selbststaendig weiterspringen. Im
-  Controller-Modus ist der Controller der Adressat; die Frage geht als blockierende Frage ueber das
-  Zustell-Werkzeug an ihn (`.agents/rules/pr.md` § "Session Traffic"), nicht in den Chat. With design=page
-  and design=auto the controller puts each question or decision as a sub-question of the round's one
-  question on the question channel and passes the answer back word for word; with design=live the
-  maintainer answers in the window.
+  Controller-Modus ist der Controller der Adressat, unter design=page nur fuer den Fragensatz; die Frage geht als blockierende Frage ueber das
+  Zustell-Werkzeug an ihn (`.agents/rules/pr.md` § "Session Traffic"), nicht in den Chat. With design=page the round puts its questions as sub-questions of its one question on the question channel itself, after its controller's one check of the question set (`.agents/rules/pr.md` § "Controller Mode"); with design=auto the controller enters each decision as a sub-question of the round's one question; with design=live the maintainer answers in the window.
 - **Sechs Abschnitte je offener Entscheidung, in dieser Reihenfolge — die Pflichtform:**
   1. Worum es geht.
   2. Stand der Technik — recherchiert, nicht aus dem Gedaechtnis.
@@ -165,6 +162,7 @@ The spec names `Review-Mode: once`; another mode only as [`reference/spec.md`](r
    Zeilen-Datei, `Review-Mode: <mode>` und die Startzeile `/dev-task <owner/repo>#<N>`.
 3. Das Zustands-Label des Issues pruefen: es steht auf `state:design`, auch wenn das Issue schon vor
    der Runde bestand.
+4. Right before the dev starts, the design session holds its spec against the newest `main`; every deviation goes to him in one question.
 
 Damit endet die Runde, mit der Abgabe nach `.agents/rules/pr.md` § "Session Traffic": der Link auf
 das Tracking Issue an den Besitzer. Ohne Controller nennt die Session dem Maintainer die Startzeile

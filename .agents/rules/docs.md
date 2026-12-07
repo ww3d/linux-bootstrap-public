@@ -1,7 +1,7 @@
 ---
 trigger: docs
 read-before: touching a doc or a timestamped file
-budgetTokens: 1000
+budgetTokens: 1100
 ---
 
 Read before: touching a doc or a timestamped file
@@ -54,10 +54,7 @@ into the file's metadata block. Not retroactive: existing files are not renamed.
 In everything sessions load as a rule or that is distributed to the other repos — `AGENTS.md`, `CLAUDE.md`,
 rule files, tech rules, skills and templates —, there is no quote of the maintainer and no source note. Where
 a rule comes from stands in docs/provenance.md of ww3d/playbook. Every new or changed text in the playbook —
-expressly also `AGENTS.md`, `CLAUDE.md`, the tech rules and docs/provenance.md — is worded by the playbook's
-controller, true to the sense, cleanly and spelling-corrected, and enters without being put to him first; it then
-stands on the question channel as decided on his behalf, in German, with place, before and after, for him to
-confirm or change. Whether a sentence enters the playbook at all is still asked first. Quotes of the maintainer in
+expressly also `AGENTS.md`, `CLAUDE.md`, the tech rules and docs/provenance.md — is worded by the playbook's controller, true to the sense, cleanly and spelling-corrected; where no question below carries it, it enters without being put to him first and then stands on the question channel as decided on his behalf, in German, with place, before and after, for him to confirm or change. Whether a sentence goes into the playbook is a question to him first, under auto too; that question carries the proposed wording, and his yes covers both. A later change of that wording stands as decided on his behalf, for him to keep or change. Quotes of the maintainer in
 issues, on the question channel, in decision logs, specs and orders stay: with corrected spelling, otherwise word for
 word, with time and place.
 

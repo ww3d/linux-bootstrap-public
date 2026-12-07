@@ -225,6 +225,15 @@ fi
 kept=""
 while IFS= read -r l; do [ -z "$l" ] || [ ! -e "$root/$l" ] || kept="$kept$l"$'\n'; done <<< "$rules"
 rules="$kept"
+# A steering seat (orchestrator or controller) steers and merges: controller.md and pr.md stand in its list whatever
+# was read before the cut (ww3d/playbook#814).
+case "${RC_SESSION:-}" in
+  orchestrator*|ctrl-*|controller*)
+    for l in .agents/rules/controller.md .agents/rules/pr.md; do
+      [ -e "$root/$l" ] || continue
+      case $'\n'"$rules" in *$'\n'"$l"$'\n'*) ;; *) rules="$rules$l"$'\n' ;; esac
+    done ;;
+esac
 
 state_dir="$root/.agent/state"
 mkdir -p "$state_dir" 2>/dev/null || exit 0

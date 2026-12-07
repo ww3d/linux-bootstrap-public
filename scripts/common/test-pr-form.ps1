@@ -117,6 +117,7 @@ $ErrorActionPreference = 'Stop'
 
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
 $invokeGh = Join-Path $PSScriptRoot 'invoke-gh.ps1'
+. (Join-Path $PSScriptRoot 'read-run-line.ps1')
 $finding = [System.Collections.Generic.List[pscustomobject]]::new()
 # A hint is printed and counted nowhere: the exit code stays as the findings leave it.
 $hint = [System.Collections.Generic.List[string]]::new()
@@ -243,10 +244,9 @@ try {
 } finally { Remove-Item -LiteralPath $bodyFile -ErrorAction SilentlyContinue }
 
 # --- Run line -----------------------------------------------------------------
-$runPattern = '^Run\s*\|\s*Head\s+([0-9a-fA-F]{7,40})\s*\|\s*Base\s+\S+\s*\|\s*Mode\s+(?:full|filtered|format|publish)(?:\s+part\s+\d+/\d+)?\s*\|(?:[^|]*\|){5}[^|]*$'
 $runHead = @($runText | Where-Object { $_.Section -match '(?i)^How tested\b' } | ForEach-Object {
-        $t = ($_.Text -replace '^\s*(?:[-*+]\s+)?', '').Trim().Trim('`')
-        if ($t -match $runPattern) { $Matches[1] }
+        $read = ConvertFrom-RunLine $_.Text
+        if ($read) { $read.Sha }
     })
 # A run line holds for the head, or for an ancestor after which only review ledger commits follow (no run line owed).
 $ledgerOnly = '(?i)^docs/decisions/[^/]+-ledger\.jsonl$'

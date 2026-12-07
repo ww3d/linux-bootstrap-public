@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "43.2.0",
-  "playbookCommit": "9a74bea0f0e0567c6f0f9adb649e66c62d8ebb56",
+  "playbookVersion": "45.0.0",
+  "playbookCommit": "72c483f42fdb73d37e4c540cb455a441dd81166d",
   "stacks": [
     "other"
   ],
@@ -11,7 +11,7 @@
       "kind": "mirror"
     },
     ".agents/rules/audit.md": {
-      "blob": "04cf8d9475b84e32c20c962465f5adbb384571ad",
+      "blob": "bc3a7b194c4ac9fec8766c27c02ccebe9869991a",
       "kind": "mirror"
     },
     ".agents/rules/carrier.md": {
@@ -19,7 +19,7 @@
       "kind": "mirror"
     },
     ".agents/rules/chat.md": {
-      "blob": "a24bae93bcee0d408d8ec8ab1153d05275de3c67",
+      "blob": "3a96e980c4ae69ec0d6d176a94bf3ebf4d0fd871",
       "kind": "mirror"
     },
     ".agents/rules/code.md": {
@@ -27,11 +27,11 @@
       "kind": "mirror"
     },
     ".agents/rules/controller.md": {
-      "blob": "3fc3762450f9205dc06b95a7c489b37a5c6c70b2",
+      "blob": "0022dc82be60b22ac5c5b723ca6200b0a8bb9925",
       "kind": "mirror"
     },
     ".agents/rules/docs.md": {
-      "blob": "77931c826e4de254afbf5bb56cf9c0aae61c7e9b",
+      "blob": "52dd15f7ec2d5b9258279f31d797ac7d1a29dc98",
       "kind": "mirror"
     },
     ".agents/rules/evidence.md": {
@@ -39,11 +39,11 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "5db26750c0ed94a728c5c05dd79a3130e1f8d707",
+      "blob": "00bbe82bf8ed45e80f04c34e1887a090dad35ed8",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "81139d689d789ed05de5cfaee03463c36937db6e",
+      "blob": "fdfeea669ef3c99ce42fd7ba809aac66b76f5946",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
@@ -79,15 +79,15 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "1cac385c6cb864bab53f6846e112f5a93fd17401",
+      "blob": "720c7384c6195b916c795feaddb08bbe023d183c",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb-hook": {
-      "blob": "5019c41a3078d1c974b56384f28bf477e89ad8be",
+      "blob": "9db262c2bce8263ef6758dd9250d50a785d6a788",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb-hook.exe": {
-      "blob": "65b91223d7014ce136d1f3b181bbc172558765c8",
+      "blob": "e751b782d330375b43fc4d9ebdadc1445f99aacf",
       "kind": "mirror"
     },
     ".claude/hooks/lib/compaction.sh": {
@@ -183,7 +183,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/restore-compact-state.sh": {
-      "blob": "f3190e96a9432bac1ec19653d531b6d6e0eb6fe2",
+      "blob": "45b6d8c85d10bb44339fe128a889b2ad52b3568e",
       "kind": "mirror"
     },
     ".claude/hooks/save-compact-state.sh": {
@@ -203,7 +203,7 @@
       "kind": "generated"
     },
     ".claude/skills/ccweb-prompt/SKILL.md": {
-      "blob": "29248aed128eec2d16761adfd288f40eea28518f",
+      "blob": "785649245f613e3302a1738508910d286529aa41",
       "kind": "mirror"
     },
     ".claude/skills/ccweb-prompt/reference/decision-log.md": {
@@ -215,7 +215,7 @@
       "kind": "mirror"
     },
     ".claude/skills/ccweb-prompt/reference/spec.md": {
-      "blob": "9b106d8e3c6ec95b3200553eb432a959ceb1547f",
+      "blob": "e7acac7ab01ca53a29a631c5051c5312eef4b333",
       "kind": "mirror"
     },
     ".claude/skills/chat-handoff/SKILL.md": {
@@ -227,7 +227,7 @@
       "kind": "mirror"
     },
     ".claude/skills/controller-mode/SKILL.md": {
-      "blob": "d2cb5ea3833073ba443ba160439ee781e4b2412b",
+      "blob": "3f39cf4ba61d0ef428c02b874b28393a6cd2a2c9",
       "kind": "mirror"
     },
     ".claude/skills/dev-task/SKILL.md": {
@@ -279,7 +279,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "b0f94d4e4c62524ca6a3297e9c4446a85728edf5",
+      "blob": "4214924218703a663aae28d542bd5423a1bcf273",
       "kind": "mirror"
     },
     "scripts/common/check-terminology.ps1": {
@@ -378,6 +378,14 @@
       "blob": "f9c934adc98ef33897538775513638c31e4f5de1",
       "kind": "mirror"
     },
+    "scripts/common/new-run-line.ps1": {
+      "blob": "d182d096470b9764689a0dcd860030bd6392e26c",
+      "kind": "mirror"
+    },
+    "scripts/common/read-run-line.ps1": {
+      "blob": "7a11ccccf1df87a27e8d1de679e5af9388dafd09",
+      "kind": "mirror"
+    },
     "scripts/common/resolve-git-commits.ps1": {
       "blob": "ed62d99c97429b5121b1085843b0bc154a76ba41",
       "kind": "mirror"
@@ -399,7 +407,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "c8db642a175c061f881fefa82c429cf56e9c2be1",
+      "blob": "27ff428e82889773eb5c6cd432d388670afabf1b",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {
@@ -407,7 +415,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-pr-form.ps1": {
-      "blob": "672c79b241c793aaa578a2c6893c0451e0c61768",
+      "blob": "46087b927d1ecbab94beb3e49e71219d3a8f322a",
       "kind": "mirror"
     },
     "scripts/common/test-pure-catch-up.ps1": {

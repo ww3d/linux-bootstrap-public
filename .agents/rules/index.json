@@ -1,5 +1,5 @@
 {
-  "playbookVersion": "43.2.0",
+  "playbookVersion": "45.0.0",
   "rules": [
     {
       "trigger": "agents",
@@ -35,13 +35,13 @@
       "trigger": "controller",
       "path": ".agents/rules/controller.md",
       "readBefore": "steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request",
-      "budgetTokens": 4400
+      "budgetTokens": 5300
     },
     {
       "trigger": "docs",
       "path": ".agents/rules/docs.md",
       "readBefore": "touching a doc or a timestamped file",
-      "budgetTokens": 1000
+      "budgetTokens": 1100
     },
     {
       "trigger": "evidence",
@@ -53,7 +53,7 @@
       "trigger": "pr",
       "path": ".agents/rules/pr.md",
       "readBefore": "opening or maintaining a pull request",
-      "budgetTokens": 4300
+      "budgetTokens": 4550
     },
     {
       "trigger": "review",

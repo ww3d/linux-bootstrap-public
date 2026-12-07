@@ -282,6 +282,7 @@ $git = {
 # Whether the working copy holds each sha as a commit, asked in one git call for all shas not yet known in this run.
 $knownCommit = [System.Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::Ordinal)
 $resolveCommits = Join-Path $PSScriptRoot 'resolve-git-commits.ps1'
+. (Join-Path $PSScriptRoot 'read-run-line.ps1')
 $learnCommit = {
     param([string[]] $Sha)
     $ask = @($Sha | Where-Object { -not $knownCommit.ContainsKey($_) } | Select-Object -Unique)
@@ -478,26 +479,14 @@ foreach ($raw in ($body -split "`r?`n")) {
         continue
     }
     if ($text -notmatch '^Run\s*\|') { continue }
-    $field = @($text -split '\|' | ForEach-Object { $_.Trim() })
-    $ok = $field.Count -ge 10 -and
-    $field[1] -match '^Head\s+([0-9a-fA-F]{7,40})$' -and ($sha = $Matches[1]) -and
-    $field[2] -match '^Base\s+(\S+)$' -and ($basis = $Matches[1]) -and
-    $field[3] -match '^Mode\s+(full|filtered|format|publish)(?:\s+part\s+\d+/\d+)?$' -and ($mode = $Matches[1].ToLowerInvariant()) -and
-    # A format check and a publish step count no tests: their count field is `-`.
-    (($mode -in 'format', 'publish' -and $field[4] -eq '-') -or
-    ($mode -ne 'publish' -and $field[4] -match '^(\d+)/(\d+)(?:\s+skipped\s+(\d+))?$' -and ($chosen = [decimal]$Matches[1]) -ge 0 -and
-    ($total = [decimal]$Matches[2]) -ge 0 -and ($skipped = [decimal]"0$($Matches[3])") -ge 0)) -and
-    $field[5] -match '^red:\s*(\S.*)$' -and ($red = $Matches[1]) -and
-    $field[6] -match '^flaky:\s*\S'
-    if (-not $ok) { $ignored.Add($text); continue }
-    $partOf = [regex]::Match($field[3], 'part\s+(\d+)/(\d+)$')
-    if ($partOf.Success) {
-        $partK = [int]$partOf.Groups[1].Value; $partN = [int]$partOf.Groups[2].Value
-        # Only a full line has parts, from 1 to n, and a part carries a count of its own like any full line.
-        if ($mode -ne 'full' -or $partN -lt 2 -or $partK -lt 1 -or $partK -gt $partN -or $chosen -eq 0) { $ignored.Add($text); continue }
+    $read = ConvertFrom-RunLine $text
+    if (-not $read) { $ignored.Add($text); continue }
+    $sha = $read.Sha; $basis = $read.Basis; $mode = $read.Mode; $chosen = $read.Chosen; $total = $read.Total
+    $skipped = $read.Skipped; $red = $read.Red
+    if ($read.Part -gt 0) {
         $partLine.Add([pscustomobject]@{
-                Sha = $sha.ToLowerInvariant(); Basis = $basis; Part = $partK; Of = $partN; Chosen = $chosen; Skipped = $skipped; Total = $total
-                Red = $red; Platform = @(& $platformsOf $field[9]); Text = $text
+                Sha = $sha; Basis = $basis; Part = $read.Part; Of = $read.Of; Chosen = $chosen; Skipped = $skipped; Total = $total
+                Red = $red; Platform = @(& $platformsOf $read.Platform); Text = $text
             })
         continue
     }
@@ -506,8 +495,8 @@ foreach ($raw in ($body -split "`r?`n")) {
     if ($mode -eq 'full' -and ($chosen + $skipped -ne $total -or $chosen -eq 0)) { $partial.Add($text); continue }
     # A filtered run that ran nothing covers no head.
     if ($mode -eq 'filtered' -and $chosen -eq 0) { $empty.Add($text); continue }
-    $platform = @(& $platformsOf $field[9])
-    $runLine.Add([pscustomobject]@{ Sha = $sha.ToLowerInvariant(); Basis = $basis; Mode = $mode; Red = $red; Platform = $platform; Text = $text })
+    $platform = @(& $platformsOf $read.Platform)
+    $runLine.Add([pscustomobject]@{ Sha = $sha; Basis = $basis; Mode = $mode; Red = $red; Platform = $platform; Text = $text })
 }
 
 # Part lines to full run lines (ww3d/playbook#632, decision 6): all n parts for the same head, base, platforms and
@@ -660,7 +649,7 @@ $docOnly = '(?i)^docs/|^(?!(AGENTS|CLAUDE)\.md$)[^/]+\.md$'
 # .claude/settings.json the wave generates per consumer (New-ConsumerClaudeSetting, ww3d/playbook#400); a hand edit
 # there is overwritten by the next wave and reported as drift (Get-ConsumerDrift).
 $syncPath = '^(\.agents/(rules/index|core-rules|session-kinds|state-labels|manifest|config/ticks)\.json|scripts/common/.*|\.claude/settings\.json|' +
-'\.claude/hooks/bin/SHA256SUMS|\.claude/hooks/(guard-kill|read-confirm|record-rule-read|require-receipt|require-rule-read|' +
+'\.claude/hooks/bin/(SHA256SUMS|VERSION|\.gitattributes|\.gitignore|linux-x64/pb-hook|win-x64/pb-hook\.exe)|\.claude/hooks/(guard-kill|read-confirm|record-rule-read|require-receipt|require-rule-read|' +
 'save-compact-state|restore-compact-state|remind-before-compact|block-announce-end|guard-shared-tmp|require-live-state|session-state|place-pb-copy)\.sh|\.claude/hooks/(lib|tests)/.*)$'
 $consumerMark = '.agents/manifest.json'
 # The mark decides only over a file of the wave, so it is read once, at the first one the gate meets.

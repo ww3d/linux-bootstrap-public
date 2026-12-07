@@ -1,7 +1,7 @@
 ---
 trigger: pr
 read-before: opening or maintaining a pull request
-budgetTokens: 4300
+budgetTokens: 4550
 ---
 
 Read before: opening or maintaining a pull request
@@ -118,8 +118,10 @@ author, on drafts too.
   tests, never a hanging build; the build time stands in the duration of the run line, a build too long shows there.
 - **A long run** — nightly, e2e, integration, the full run before a build or release — is a run of
   its own kind with its limit named explicitly, never cut into pieces.
-- **Time budget:** full run < 3 min, fast set < 45 s, unit tests < 30 s are targets, no red test.
-- **Every run is one line under "How tested":**
+- **Time budget: never slower.** A test sum over its last measured sum is red; a PR never slows tests.
+  The 3 min sum holds hard once reached; a sum over 3 min opens a fix issue at once, `plan/now`. Every full run
+  measures the sum. Fast set < 45 s, unit tests < 30 s stay targets.
+- **Every run is one line under "How tested":** in the playbook `scripts/common/new-run-line.ps1 -Path <test files>` writes it from the run's own result, never by hand; other repos write it by hand.
 
   ```text
   Run | Head <sha> | Base <sha> | Mode <full|filtered|format|publish> | <selected>/<total>[ skipped <n>] | red: <0|names> | flaky: <0|names> | <duration> | <machine> | <platforms>
@@ -230,10 +232,9 @@ fixed above or elsewhere, and § "Orders and Rank", holds before these points:
   § "Models"); a point only a foreign repo can fix (`.agents/rules/carrier.md`
   § "Carrier Requirement"); any change to the playbook; a new mechanism
   that blocks something; a sentence of the maintainer becoming a standing rule; a proposal under
-  `.agents/rules/code.md` § "Simplicity"; a held dispute or a blocked round 3 in mode `once`.
+  `.agents/rules/code.md` § "Simplicity"; a held dispute or a blocked round 3 in mode `once`; the merge method of a large PR; a go-live without a `Go-live approval:` line. Under auto (`.agents/rules/controller.md` § "Modes") the controller decides these items itself, inside the named point and its intent: a change of product behaviour, scope by adding, naming, the merge method. Every other item of the list stays a question under auto.
   In controller mode the session raising one asks its controller over the delivery tool; the controller puts
-  it on the question channel with issue and seat — a repo-spanning one through the orchestrator — and sends
-  the answer back word for word. A fact question never goes to the maintainer: first repo and configuration,
+  it on the question channel with issue and seat — a repo-spanning one through the orchestrator — and sends the answer back word for word. A design round under `design=page` is the exception: it sends its question set once to its controller as a file; after the controller's check (duplicates, fact questions, a missing drawback, a repo-spanning point for the orchestrator) it puts the questions on the channel itself, under a seat of its own, and receives his answers directly; the controller gets the start of the questions and the hand-back. A fact question never goes to the maintainer: first repo and configuration,
   then the responsible controller.
 - Suggested changes from a review are applied, non-blocking ones included — after an approve
   verbatim or not at all, without a new round; an author declines one only where it contradicts

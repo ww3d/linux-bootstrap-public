@@ -56,6 +56,8 @@ merged PRs since the commit the latest audit names and check (a) by hand.
 - Parallel PRs from one round get fixed ranges for IDs, diagnostic codes and numbers in the design,
   so no two hand out the same one.
 - Where a decision log already decided, the work follows it without a new round.
+- Two design rounds that change the same files run one after the other, unless the later one reads the earlier one's spec and builds on it.
+- Where a decision rests on how existing code behaves, the round runs that code and names the result.
 - The round's points — accepted, rejected, deferred, superseded, ideas — go into its ledger file
   (skills `ccweb-prompt` and `pr-poll-review`); a
   point already rejected is reopened only with a new argument (`scripts/common/get-rejected-points.ps1`).

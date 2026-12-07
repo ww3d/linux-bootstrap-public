@@ -1,7 +1,7 @@
 ---
 trigger: controller
 read-before: steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request
-budgetTokens: 4400
+budgetTokens: 5300
 ---
 
 Read before: steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request
@@ -108,7 +108,7 @@ Additive to `.agents/rules/pr.md` § "Session Traffic"; the same messages travel
   (§ "Controller Sessions"), the addressee sends back the release; a clean round and mode `once`
   need none (`pr-poll-review`).
 - **Change of direction** — passing an order of the maintainer on verbatim needs no approval;
-  whatever is added to it is put to the maintainer first.
+  whatever is added to it is put to the maintainer first, except what the intent needs added under `decide=auto` (§ "Modes").
 - **Hint or halt** — to one session, and only where it changes that session's next step.
 - **Review loop** — each of the two named to the other by the controller; the receiver starts on it.
 - **No owner polls for states:** what is finished it reads in issues and PRs, what is running it
@@ -182,9 +182,8 @@ travels verbatim with the start until it does.
 
 ## Modes
 
-A mode is named after who decides, never after where the session runs. Two switches: `design=auto|page|live` — the controller decides / the maintainer on the
-question channel / the maintainer in the window — and `review=auto|live` — the controller / the maintainer in
-the window. Review depth stays the line `Review-Mode: once|light|soft|hard v4`. Default: `design=page review=auto` with `Review-Mode: once`. The former `lite` is `design=live review=live`; a controller running
+A mode is named after who decides, never after where the session runs. Three switches: `design=auto|page|live` — the controller decides / the maintainer on the
+question channel / the maintainer in the window —, `review=auto|live` — the controller / the maintainer in the window — and `decide=ask|auto` (below). Review depth stays the line `Review-Mode: once|light|soft|hard v4`. Default: `design=page review=auto decide=ask` with `Review-Mode: once`. The former `lite` is `design=live review=live`; a controller running
 with `lite` keeps its line.
 
 - **`design=live`** — the maintainer decides in the window, whether he or the controller started the round. With
@@ -195,20 +194,33 @@ with `lite` keeps its line.
   the full, technical design round, not capped in number or depth; only for him the questions are simplified, in
   everyday words and summed up. Question, choice and follow-up work as in a live round; nothing is committed
   before his answer.
-- **`design=auto`** — the controller decides; in the same move each of its decisions stands as an unread
+- **`design=auto`** — only on the maintainer's auto word (`decide=auto` below); the controller decides; in the same move each of its decisions stands as an unread
   sub-question of the round's one question on the question channel, entered as the decision taken on his behalf
   in the form the channel has for it, never only as a recommendation; it shows that it is already decided and
   what; there he may change it, decide otherwise or ask back, and that then holds.
 
 Every round keeps its ledger file as `ccweb-prompt` and `pr-poll-review` say.
 
+A third switch, `decide=ask|auto`, rules every decision outside a design round and the review loop that is not routine.
+
+- **`decide=ask`** (default): every such decision is a question to the maintainer.
+- **`decide=auto`** only on his word, for the points he names (an issue, a PR, a question, an order, or "everything approved"), each with one sentence of purpose and limit, its intent. The word stands at each named issue as the line `Auto: <until UTC> <intent> (<source>)` beside `Approved:`; the line grants nothing by itself: it holds only while its source is his own message on the question channel naming the point, the intent and the end, and the end has not passed. The controller checks it before each decision taken under it; a successor reads it like `## Order`. His word covers the point's design rounds too (`design=auto`); without it a round runs `design=page`. Questions already open in the point go under auto only where his word names them.
+- **Under auto** the controller decides, inside the point and its intent, how, and what the intent needs added; the list in `.agents/rules/pr.md` § "Controller Mode" says which of its items it decides; only what can be taken back goes under auto, and dropping, shortening, moving or replacing a part of the order stays a question (top rule of `AGENTS.md`). Between two equally evidenced ways it picks one and names both; where it doubts that a step lies inside the point, its intent, or can be taken back, it parks the step as a question to him and works on with the next allowed one; after three parked steps in a row the point is back under ask.
+- **Every decision under auto** stands in the same move on the question channel as decided on his behalf: what, where, when, why, what builds on it, and two options, keep or take back, the way back named in the second. The entry shows a decision; it never grants one. He may change it at any time: the decision is open again under its number; what is not merged stops at that part and is rebuilt, what is merged gets a follow-up PR, a revert only where he chooses it; nothing is taken back silently.
+- **The word ends** at the first of: the point done, his "auto off", his return, the end his word names, or 12 h after it where it names none; only a new word extends it. When it ends, the one who entered its `Auto:` line puts one report on the question channel as a notice: what ran, what was decided (each with its way back), what is parked, what waits for him.
+- **While he is away without an auto word**, what is a question to him waits; routine and his standing approvals run on; stopping is always allowed; once everything allowed is done, the controllers wait. Further rules for his absence stand in the machine's local rules.
+- **A standing approval** is named once - what, its source, since when, how he lifts it - and is no decision taken on his behalf: `review=auto` is the standing approval for the merge; a release under a standing approval of his meets core rule 9.
+- **Who decides:** a helper nothing, it reports to whoever started it; a worker routine and the how inside its spec, everything else goes to its controller; the controller everything but the list in `.agents/rules/pr.md` § "Controller Mode", under auto as above; the orchestrator what the machine's local rules give it. The one who decides writes the entry.
+
 | Switch value | Who decides | Where the questions go | Design document at the end | Review with whom |
 |---|---|---|---|---|
-| `design=auto` | the controller | sub-questions on the question channel, unread, as decided on his behalf | no, the sub-questions replace it | — |
-| `design=page` | the maintainer | sub-questions on the question channel | no, the sub-questions replace it | — |
+| `design=auto` | the controller, on his auto word | sub-questions on the question channel, unread, as decided on his behalf | no, the sub-questions replace it | — |
+| `design=page` | the maintainer | sub-questions on the question channel, by the design session itself, after the controller's one check | no, the sub-questions replace it | — |
 | `design=live` | the maintainer | in the window | no, he is in the window | — |
 | `review=auto` | the controller | — | — | the controller and the review session of the loop |
 | `review=live` | the maintainer | in the window | — | the maintainer in the window, every re-review round in a fresh session |
+| `decide=auto` | the controller, on his word | entries on the question channel, decided on his behalf | — | — |
+| `decide=ask` | the maintainer | the question channel | — | — |
 
 Model and effort, place, test runs and go-live are the same in every mode and stand only in
 `.agents/session-kinds.json`, `.agents/rules/pr.md` § "PR Lifecycle", § "Test Runs" and `controller-mode`

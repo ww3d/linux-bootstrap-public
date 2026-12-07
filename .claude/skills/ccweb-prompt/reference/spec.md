@@ -22,6 +22,7 @@ Vor den Bloecken: der Auftrag des Maintainers woertlich.
   from a design decision that decision (`from decision 4`); every sentence has at least one REQ or
   stands as `not implemented: <reason>`.
 - Every REQ carries **exactly one refutable statement**. IDs are never renumbered.
+- Every text a user or the maintainer will read - a message, a hint, a doc sentence - stands in the spec word for word; the dev takes it unchanged.
 - **No evidence line, coverage type or status per REQ:** the diff shows what is met, and evidence is
   owed only for what it does not show (`.agents/rules/evidence.md`); a second description drifts.
 

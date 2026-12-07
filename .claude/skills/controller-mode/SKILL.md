@@ -2,9 +2,9 @@
 name: controller-mode
 description: 'Steuernde Session fuer ein Repo: /controller-mode [repo] [design=wert] [review=wert]. Startet Design-, Dev- und Review-Sessions per Skill-Zeile, prueft sie am PR und merged nach dem Merge-Gate. Triggert bei "/controller-mode", "controller mode", "controller-modus". Nur fuer GitHub-Repos.'
 metadata:
-  version: "5.3.0"
+  version: "5.4.0"
   source: ww3d/playbook
-  checksum: "sha256:7c9aca7f5f91d17c7d9c8fd2b1fcf74446a9c981a7afb14f759ba68b599c94c9"
+  checksum: "sha256:e2f9741344e5671249a610eee020a48f2368374fc90af8fdbabdd5ea527a1f7b"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -84,8 +84,7 @@ der Wecker ist nur Rueckfall.
    -Section 'Seats' -Create -Content 'Seat: <seat>'`. Neu geschrieben wird die Zeile nur bei einem
    Wechsel des Sitzes (Uebergabe bei geteiltem Sitz), nie bei einer Rotation; ohne Controller gibt
    es keine. Wer sie liest, nimmt den Sitz aus der Zeile und fragt das Zustell-Werkzeug, wer ihn
-   haelt; ob das zu dem passt, was wirklich arbeitet, prueft der Leser. Der Controller schreibt
-   `design=<wert>` in den Start jeder Design-Session. Er legt das Designdokument (`ccweb-prompt`
+   haelt; ob das zu dem passt, was wirklich arbeitet, prueft der Leser. Der Controller schreibt `design=<wert>` in den Start jeder Design-Session, `design=auto` nur, wo eine gueltige `Auto:`-Zeile den Punkt deckt (`.agents/rules/controller.md` § "Modes"), sonst `design=page`. Er legt das Designdokument (`ccweb-prompt`
    Schritt 1, "Design document before committing") als Frage auf den Fragenkanal und gibt die Antwort
    woertlich zurueck; fuer ein Design, das ohne eines lief und dessen Bau nicht gemergt ist, holt er es
    nach, bevor der Dev startet.
@@ -161,14 +160,13 @@ der Wecker ist nur Rueckfall.
   auto-merge, no run line and no merge gate. A sync PR that rewrites or moves consumer-owned files
   is no part of it: it goes ready without auto-merge and is merged per consumer only after a look
   at the rewritten files, which the wave report lists.
-- **Squash** is the default; for a large PR the controller proposes a merge commit, and the
-  maintainer decides.
+- **Squash** is the default; for a large PR the controller proposes a merge commit, and the list in `.agents/rules/pr.md` § "Controller Mode" says who decides.
 - Required checks that are dead (`.agents/rules/pr.md` § "CI Counts as Dead Org-Wide") are bypassed with `--admin` and a
   one-line reason on the PR. `gh pr merge --match-head-commit` takes the full SHA.
 - **Visual acceptance:** a PR with a visual acceptance waits neither at `state:human` nor for an OK; after
   review and merge gate it is merged like any other. After the merge the controller rolls the state out only
   where the tracking issue carries under `## Design` the line `Go-live approval: <what, where> (<source>)`;
-  without it it asks the maintainer for the approval and rolls out nothing until the answer. The maintainer
+  without it it asks for the approval as the list in `.agents/rules/pr.md` § "Controller Mode" says and rolls out nothing until the answer. The maintainer
   accepts only on the running product, never from pictures: the acceptance question carries the link or place
   of the running state, the version, what changed and the steps there — no picture and no video as its basis;
   where the product runs, the repo says. A session's own pictures and measurements stand only as its evidence
