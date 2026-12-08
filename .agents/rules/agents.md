@@ -10,8 +10,9 @@ Read before: starting a sub-agent or a session
 
 Model and effort stand once, as data, in
 [`.agents/session-kinds.json`](https://github.com/ww3d/playbook/blob/main/.agents/session-kinds.json):
-per session kind under `kinds`, per sub-agent class under `subAgents` (`waveCritical`, `waveOther`,
-`mechanical`). Rules, skills, specs and scripts read the file and name no model or effort of their
+per session kind under `kinds` and per sub-agent class under `subAgents` (`waveCritical`, `waveOther`,
+`mechanical`), each naming a level of the table `profiles` (or `auto`) that holds the model and effort
+per provider. Rules, skills, specs and scripts read the file and name no model or effort of their
 own.
 
 - A dev session runs another model or more effort than its kind only where the controller judges
@@ -20,7 +21,7 @@ own.
 - A review wave runs its critical focus as `waveCritical` and every other focus as `waveOther`; a
   wave of one agent is the critical focus. Mechanical work that checks nothing (a search, a count,
   a reformat) runs as `mechanical`, never as a reviewer.
-- Fable only with the maintainer's release, for exactly the purpose named.
+- Fable and Astra, the level `top`, only with the maintainer's release, for exactly the purpose named.
 - Nothing above the file's effort without a dated order of the maintainer, bar the dev session's up to
   `maxEffort`.
 - A dated order of the maintainer overrides this until lifted.

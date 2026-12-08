@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "47.0.0",
-  "playbookCommit": "6357efc44fb1b357af39e5eda0f9a98275613651",
+  "playbookVersion": "48.0.0",
+  "playbookCommit": "3b325c83a447c22900a1478151c92673a16cd60d",
   "stacks": [
     "other"
   ],
   "files": {
     ".agents/rules/agents.md": {
-      "blob": "b4a1a94817c905539f522eab57689f25922c8241",
+      "blob": "2d0837a21e5e45021410c4b63ad0fd634f1f64f2",
       "kind": "mirror"
     },
     ".agents/rules/audit.md": {
@@ -39,7 +39,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "a673405dd3be4ea6175efd3bf4088837b97154b0",
+      "blob": "ce246f7b423e566be99e62312717d089a179ce88",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -59,7 +59,7 @@
       "kind": "mirror"
     },
     ".agents/session-kinds.json": {
-      "blob": "8892fb72905b3e160fab63895d97a1424220970b",
+      "blob": "f92d2597a612572db32e27f8c00346a9b4aad668",
       "kind": "mirror"
     },
     ".agents/state-labels.json": {

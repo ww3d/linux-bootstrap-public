@@ -1,16 +1,24 @@
 {
+  "provider": "claude",
+  "profiles": {
+    "deep": { "claude": { "model": "opus", "effort": "high" }, "codex": { "model": "gpt-6.2-sol", "effort": "high" } },
+    "research": { "claude": { "model": "opus", "effort": "medium" }, "codex": { "model": "gpt-6.2-sol", "effort": "medium" } },
+    "standard": { "claude": { "model": "sonnet", "effort": "medium" }, "codex": { "model": "gpt-6.2-sol", "effort": "medium" } },
+    "light": { "claude": { "model": "haiku", "effort": "low" }, "codex": { "model": "gpt-6-luna", "effort": "low" } },
+    "top": { "claude": { "model": "claude-fable-5-2", "effort": "high" }, "codex": { "model": "gpt-6.2-astra", "effort": "high" } }
+  },
   "kinds": {
-    "design": { "model": "opus", "effort": "high", "autoCompactWindow": "1000000", "selfCompact": true, "idleCompact": false, "rotateAt": "70%", "atMark": "rotate", "saveEvery": "60m" },
-    "research": { "model": "opus", "effort": "medium", "autoCompactWindow": "1000000", "selfCompact": true, "idleCompact": false, "rotateAt": "70%", "atMark": "rotate", "saveEvery": "60m" },
-    "dev": { "model": "sonnet", "effort": "medium", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0", "atMark": "notice", "saveEvery": "0" },
-    "review": { "model": "opus", "effort": "high", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0", "atMark": "notice", "saveEvery": "0" },
-    "controller": { "model": "opus", "effort": "high", "autoCompactWindow": "600000", "selfCompact": true, "idleCompact": null, "rotateAt": "400000", "atMark": "compact", "saveEvery": "30m" },
-    "orchestrator": { "model": "opus", "effort": "high", "autoCompactWindow": "600000", "selfCompact": true, "idleCompact": null, "rotateAt": "400000", "atMark": "compact", "saveEvery": "30m" }
+    "design": { "profile": "deep", "start": "ia", "autoCompactWindow": "1000000", "selfCompact": true, "idleCompact": false, "rotateAt": "70%", "atMark": "rotate", "saveEvery": "60m" },
+    "research": { "profile": "research", "start": "ia", "autoCompactWindow": "1000000", "selfCompact": true, "idleCompact": false, "rotateAt": "70%", "atMark": "rotate", "saveEvery": "60m" },
+    "dev": { "profile": "standard", "start": "ia", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0", "atMark": "notice", "saveEvery": "0" },
+    "review": { "profile": "deep", "start": "ia", "autoCompactWindow": "300000", "selfCompact": true, "idleCompact": null, "rotateAt": "0", "atMark": "notice", "saveEvery": "0" },
+    "controller": { "profile": "deep", "start": "ia", "autoCompactWindow": "600000", "selfCompact": true, "idleCompact": null, "rotateAt": "400000", "atMark": "compact", "saveEvery": "30m" },
+    "orchestrator": { "profile": "deep", "start": "ia", "autoCompactWindow": "600000", "selfCompact": true, "idleCompact": null, "rotateAt": "400000", "atMark": "compact", "saveEvery": "30m" }
   },
   "subAgents": {
-    "waveCritical": { "model": "opus", "effort": "high" },
-    "waveOther": { "model": "sonnet", "effort": "medium" },
-    "mechanical": { "model": "haiku", "effort": "low" }
+    "waveCritical": { "profile": "deep" },
+    "waveOther": { "profile": "standard" },
+    "mechanical": { "profile": "light" }
   },
   "skills": {
     "/ccweb-prompt": "design",
