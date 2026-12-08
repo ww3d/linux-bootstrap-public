@@ -11,7 +11,7 @@
     m:ss | machine | platform`. With -SummaryPath it reads the summary of a run that already ended (-DurationSec
     then names its time). The line is read back with ConvertFrom-RunLine, the reader of the form check and the
     merge gate; a line they would refuse is an error, exit 2. Exit 1 when the run was red (the line says so),
-    else 0. Only a filtered run: a full run gives its lines through scripts/test-parts.ps1.
+    else 0. Only a filtered run: the line of a full run is written from its own result.
 
 .PARAMETER Path
     Test files or directories of the filtered run.

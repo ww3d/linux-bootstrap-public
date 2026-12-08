@@ -8,10 +8,10 @@
 
 .DESCRIPTION
     ConvertFrom-RunLine returns one object for a well-formed line and $null for anything else. A line is
-    ten or more fields split on `|`: Run, Head <sha>, Base <sha>, Mode <mode>[ part k/n], the count, red:,
+    ten or more fields split on `|`: Run, Head <sha>, Base <sha>, Mode <mode>, the count, red:,
     flaky:, duration, machine, platforms. The count is `-` for a format or publish line, else
     `<selected>/<total>[ skipped <n>]` in digits: `100/-` and a test class name in the count field are
-    refused. A part line belongs to a full run, has n of 2 or more, k from 1 to n and more than 0 selected.
+    refused.
 #>
 
 function ConvertFrom-RunLine {
@@ -26,11 +26,8 @@ function ConvertFrom-RunLine {
         $sha = $Matches[1]
         if ($field[2] -notmatch '^Base\s+(\S+)$') { return $null }
         $basis = $Matches[1]
-        if ($field[3] -notmatch '^Mode\s+(full|filtered|format|publish)(?:\s+part\s+(\d+)/(\d+))?$') { return $null }
+        if ($field[3] -notmatch '^Mode\s+(full|filtered|format|publish)$') { return $null }
         $mode = $Matches[1].ToLowerInvariant()
-        $isPart = -not [string]::IsNullOrEmpty($Matches[2])
-        $part = if ($isPart) { [int]$Matches[2] } else { 0 }
-        $of = if ($isPart) { [int]$Matches[3] } else { 0 }
         $chosen = $null; $total = $null; $skipped = [decimal]0
         if ($field[4] -eq '-') {
             if ($mode -notin 'format', 'publish') { return $null }
@@ -43,9 +40,8 @@ function ConvertFrom-RunLine {
         $red = $Matches[1]
         if ($field[6] -notmatch '^flaky:\s*(\S.*)$') { return $null }
         $flaky = $Matches[1]
-        if ($isPart -and ($mode -ne 'full' -or $of -lt 2 -or $part -lt 1 -or $part -gt $of -or $chosen -eq 0)) { return $null }
         [pscustomobject]@{
-            Sha = $sha.ToLowerInvariant(); Basis = $basis; Mode = $mode; Part = $part; Of = $of
+            Sha = $sha.ToLowerInvariant(); Basis = $basis; Mode = $mode
             Chosen = $chosen; Total = $total; Skipped = $skipped; Red = $red; Flaky = $flaky
             Duration = $field[7]; Machine = $field[8]; Platform = $field[9]; Text = $line
         }

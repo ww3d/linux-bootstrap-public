@@ -113,12 +113,6 @@
     tests skipped because they cannot run on its platform equals total, and
     selected is not 0. A filtered line counts when selected is not 0.
 
-    A repo that splits its full run writes one line per part, `Mode full part
-    <k>/<n>` (ww3d/playbook#632). The parts count as one full run for a platform
-    when all n stand there for the same head and base, the selected plus skipped
-    tests of all parts add up to the total each part names, and no part is red;
-    a missing part is named in the output by its number.
-
     A format and a publish line may write `-` for the count; a publish line
     (a publish step the repo's CLAUDE.md asks for in its full run) is read,
     never required, and a red one naming the head blocks like a red test.
@@ -458,9 +452,6 @@ $runLine = [System.Collections.Generic.List[pscustomobject]]::new()
 $ignored = [System.Collections.Generic.List[string]]::new()
 $partial = [System.Collections.Generic.List[string]]::new()
 $empty = [System.Collections.Generic.List[string]]::new()
-# `Mode full part <k>/<n>` lines (ww3d/playbook#632): one part of a full run that a repo split; they
-# become one full run line per head and platform once all n parts stand there.
-$partLine = [System.Collections.Generic.List[pscustomobject]]::new()
 # `Not run: <platform>, <reason>` lines under "How tested" (.agents/rules/pr.md, section "Test Runs"),
 # keyed by each platform name the platform rule finds, in lower case. The reason starts after the
 # first comma, so several platforms in one line are joined with `and`, `/`, `+` or `&`.
@@ -483,13 +474,6 @@ foreach ($raw in ($body -split "`r?`n")) {
     if (-not $read) { $ignored.Add($text); continue }
     $sha = $read.Sha; $basis = $read.Basis; $mode = $read.Mode; $chosen = $read.Chosen; $total = $read.Total
     $skipped = $read.Skipped; $red = $read.Red
-    if ($read.Part -gt 0) {
-        $partLine.Add([pscustomobject]@{
-                Sha = $sha; Basis = $basis; Part = $read.Part; Of = $read.Of; Chosen = $chosen; Skipped = $skipped; Total = $total
-                Red = $red; Platform = @(& $platformsOf $read.Platform); Text = $text
-            })
-        continue
-    }
     # A full run is the whole suite less the tests skipped because they cannot run on its platform
     # (`skipped <n>`): any other partial count is a filtered run under the wrong name, and 0 selected ran nothing.
     if ($mode -eq 'full' -and ($chosen + $skipped -ne $total -or $chosen -eq 0)) { $partial.Add($text); continue }
@@ -497,37 +481,6 @@ foreach ($raw in ($body -split "`r?`n")) {
     if ($mode -eq 'filtered' -and $chosen -eq 0) { $empty.Add($text); continue }
     $platform = @(& $platformsOf $read.Platform)
     $runLine.Add([pscustomobject]@{ Sha = $sha; Basis = $basis; Mode = $mode; Red = $red; Platform = $platform; Text = $text })
-}
-
-# Part lines to full run lines (ww3d/playbook#632, decision 6): all n parts for the same head, base, platforms and
-# n make one full run; the parts' selected plus skipped tests add up to the total every part names; a red part
-# makes the run red; a part that is missing or a sum that does not fit leaves the run out and the note says why.
-$partNote = ''
-foreach ($group in @($partLine | Group-Object { "$($_.Sha.Substring(0, [Math]::Min(7, $_.Sha.Length)))|$($_.Basis)|$(@($_.Platform | Sort-Object) -join ',')|$($_.Of)" })) {
-    $newestPart = @{}
-    foreach ($line in $group.Group) { $newestPart[$line.Part] = $line }
-    $first = $group.Group[0]
-    $count = $first.Of
-    $where = "head $($first.Sha.Substring(0, [Math]::Min(7, $first.Sha.Length))) on $(@($first.Platform) -join ', ')"
-    $absentPart = @(1..$count | Where-Object { -not $newestPart.ContainsKey($_) })
-    if ($absentPart.Count -gt 0) {
-        $partNote += " (full run split in $count parts for ${where}: part $($absentPart -join ', ') of $count missing, no full run)"
-        continue
-    }
-    $parts = @(1..$count | ForEach-Object { $newestPart[$_] })
-    $totals = @($parts | ForEach-Object Total | Select-Object -Unique)
-    $sum = [decimal]0
-    foreach ($part in $parts) { $sum += $part.Chosen + $part.Skipped }
-    if ($totals.Count -ne 1 -or $sum -ne $totals[0]) {
-        $partNote += " (full run split in $count parts for ${where}: the parts' selected plus skipped tests are $sum, the total is $($totals -join '/'), no full run)"
-        continue
-    }
-    $redNames = @($parts | Where-Object { $_.Red -ne '0' } | ForEach-Object { "part $($_.Part)/$count $($_.Red)" })
-    $longest = @($parts | ForEach-Object Sha | Sort-Object Length -Descending)[0]
-    $runLine.Add([pscustomobject]@{
-            Sha = $longest; Basis = $first.Basis; Mode = 'full'; Red = $(if ($redNames) { $redNames -join '; ' } else { '0' })
-            Platform = @($first.Platform); Text = "full run in $count parts, $where"
-        })
 }
 
 # The merge stand (-MergeSha) counts only as the merge of exactly the head and the base head, with the tree that
@@ -563,7 +516,6 @@ $add = {
 }
 
 $note = if ($ignored.Count -gt 0) { " ($($ignored.Count) malformed run line(s) ignored)" } else { '' }
-$note += $partNote
 if ($partial.Count -gt 0) { $note += " ($($partial.Count) full run line(s) ignored: selected is not total less its platform skips, or selected is 0)" }
 if ($empty.Count -gt 0) { $note += " ($($empty.Count) filtered run line(s) ignored: selected is 0)" }
 

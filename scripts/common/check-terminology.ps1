@@ -434,8 +434,7 @@ $carrierExempt = @('backlog.md', 'terminology.yml')
 
 # Exempt by full path: the wave writes .agents/manifest.json into every consumer, and the playbook carries
 # /VERSION instead (the consumer test below) - a base name would also pass any other manifest.json.
-# The repo-measured .agents/config/test-limits.json is absent in a consumer until its first measurement.
-$carrierExemptPath = @('.agents/manifest.json', '.agents/config/test-limits.json')
+$carrierExemptPath = @('.agents/manifest.json')
 
 # Exempt by folder: .agents/tech/local/ holds the consumer's own wrappers. A convention text names
 # `.agents/tech/local/powershell.md` for the consumer's tree, not for this one.

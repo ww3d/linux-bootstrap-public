@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "46.0.1",
-  "playbookCommit": "a37196d5a18705162bcbeac237366ad83cc49f72",
+  "playbookVersion": "47.0.0",
+  "playbookCommit": "6357efc44fb1b357af39e5eda0f9a98275613651",
   "stacks": [
     "other"
   ],
@@ -39,7 +39,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "d189bad935b12ddcd043b4ba7954b47154e2dd78",
+      "blob": "a673405dd3be4ea6175efd3bf4088837b97154b0",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -279,11 +279,11 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "4214924218703a663aae28d542bd5423a1bcf273",
+      "blob": "1ec79e23377d69058c51e06c513d42792dfc9972",
       "kind": "mirror"
     },
     "scripts/common/check-terminology.ps1": {
-      "blob": "bf577c716cb4434960a7cfeb6839f97306b2d19a",
+      "blob": "48839a991b05bf9344e684512fa20bc755a71100",
       "kind": "mirror"
     },
     "scripts/common/close-tracking-issue.ps1": {
@@ -363,7 +363,7 @@
       "kind": "mirror"
     },
     "scripts/common/invoke-guarded-run.ps1": {
-      "blob": "e0d4fc4e9565e8a2f46fdc11da2d4fa5e93a9082",
+      "blob": "de823e2ebeda0a38238fb39ca36b91d66fa821d4",
       "kind": "mirror"
     },
     "scripts/common/invoke-utf8-output.ps1": {
@@ -374,24 +374,16 @@
       "blob": "c418f546006b907ce7c2012dc897ed161fd0db00",
       "kind": "mirror"
     },
-    "scripts/common/measure-test-times.ps1": {
-      "blob": "f9c934adc98ef33897538775513638c31e4f5de1",
-      "kind": "mirror"
-    },
     "scripts/common/new-run-line.ps1": {
-      "blob": "d182d096470b9764689a0dcd860030bd6392e26c",
+      "blob": "83287e0a58adc4037e82a3a93e9bd5e75cfb6e3c",
       "kind": "mirror"
     },
     "scripts/common/read-run-line.ps1": {
-      "blob": "7a11ccccf1df87a27e8d1de679e5af9388dafd09",
+      "blob": "cd3be129c10bbbf27ddd4c1364a86136f3839477",
       "kind": "mirror"
     },
     "scripts/common/resolve-git-commits.ps1": {
       "blob": "ed62d99c97429b5121b1085843b0bc154a76ba41",
-      "kind": "mirror"
-    },
-    "scripts/common/split-test-run.ps1": {
-      "blob": "660c452eabb131eaa3630e28a86abcc66d407474",
       "kind": "mirror"
     },
     "scripts/common/sweep-carriers.ps1": {
@@ -407,7 +399,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "49cf561dbaded983f6f8846f7f9b4daf566ca9f6",
+      "blob": "9b7f82c6f4297b320e8c058352e7977fef25c0af",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {
