@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "48.0.0",
-  "playbookCommit": "3b325c83a447c22900a1478151c92673a16cd60d",
+  "playbookVersion": "48.2.0",
+  "playbookCommit": "f6f9abbcdf94cde73fdfdb59f8bab31a26b44789",
   "stacks": [
     "other"
   ],
@@ -39,7 +39,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "ce246f7b423e566be99e62312717d089a179ce88",
+      "blob": "35d954cf598f16d604ae3d459217dcd1f0b2a96a",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -79,15 +79,15 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "227cea215648b1af34a87c9acf5b707fe02d2072",
+      "blob": "ccbccc3dc62631f22ff358ac418e52401ec770b4",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb": {
-      "blob": "91996e3e332b4918dcb62bbc1d7263f8c2b38484",
+      "blob": "77ad69d2f59c80120f9d556d06224dd7dcb459ef",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb.exe": {
-      "blob": "d4ccefc42e9ab17f9693671cfc7fb8adedbebcf3",
+      "blob": "e740bafed7ce45ec9d7660a8b900c639d7af4eeb",
       "kind": "mirror"
     },
     ".claude/hooks/lib/compaction.sh": {
@@ -199,7 +199,7 @@
       "kind": "mirror"
     },
     ".claude/settings.json": {
-      "blob": "a73624501f57c9c7bac3e4e4f0ec45617e935f06",
+      "blob": "e879c403a79dd5aea298b8c76844e3585148fad1",
       "kind": "generated"
     },
     ".claude/skills/ccweb-prompt/SKILL.md": {

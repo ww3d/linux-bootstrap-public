@@ -47,8 +47,11 @@
         "hooks": [
           {
             "type": "command",
-            "shell": "bash",
-            "command": "[ -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh\" ] || exit 0; [ -n \"$BASH_VERSION\" ] || exec bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh\"; . \"${CLAUDE_PROJECT_DIR}/.claude/hooks/save-compact-state.sh\"",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/bin/pb",
+            "args": [
+              "hook",
+              "pre-compact"
+            ],
             "timeout": 30
           }
         ]
