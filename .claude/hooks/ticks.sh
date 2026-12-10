@@ -54,10 +54,28 @@
 #         TICKS_LOCK_WAIT (seconds to wait for a list another call holds, default 120),
 #         TICKS_REPLACE_RETRY (tries and pause in seconds when a reader holds the list under Windows, default 20:0.25),
 #         CLAUDE_PID (the agent host: the cap of close counts per process it started for the tool call),
-#         TICKS_TRANSCRIPT (the session transcript; the cap's fallback where that process cannot be told).
+#         TICKS_TRANSCRIPT (the session transcript; the cap's fallback where that process cannot be told),
+#         TICKS_IMPL (bash: count, pending, sample, guard and legacy-check run in this script, else in pb ticks,
+#           ww3d/playbook#734),
+#         TICKS_PB_BIN (the folder of the checked-in programs those commands start; default PLAYBOOK_PB_BIN, else bin/).
 set -uo pipefail
 
 here="${BASH_SOURCE[0]%/*}"
+# The reading commands run in pb (ww3d/playbook#734, step 6b2): the first act hands them to `pb ticks`. TICKS_IMPL=bash
+# keeps the bash original for every command; where no pb stands beside the hooks, the original runs as well.
+if [ "${TICKS_IMPL:-}" != bash ]; then
+  case "${1:-}" in
+    count | pending | sample | guard | legacy-check)
+      # shellcheck source=SCRIPTDIR/lib/pb-copy.sh
+      . "$here/lib/pb-copy.sh"
+      pb_copy_paths "${TICKS_PB_BIN:-${PLAYBOOK_PB_BIN:-$here/bin}}"
+      # The program of this checkout, as in instance/hour-list.sh: the session's copy may be an older one without
+      # these commands.
+      # shellcheck disable=SC2154 # pb_source is set by pb_copy_paths
+      [ ! -f "$pb_source" ] || exec "$pb_source" ticks "$@" ;;
+  esac
+fi
+
 # shellcheck source=SCRIPTDIR/lib/resolve.sh
 . "$here/lib/resolve.sh"
 # shellcheck source=SCRIPTDIR/lib/ticks.sh

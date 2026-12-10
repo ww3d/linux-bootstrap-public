@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "48.2.0",
-  "playbookCommit": "f6f9abbcdf94cde73fdfdb59f8bab31a26b44789",
+  "playbookVersion": "48.3.0",
+  "playbookCommit": "141e46333b721f43b3888df9d14d66fd73d2dee9",
   "stacks": [
     "other"
   ],
@@ -39,7 +39,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "35d954cf598f16d604ae3d459217dcd1f0b2a96a",
+      "blob": "0ead478850964d1b95e77ffe081587e1573b50b3",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -79,15 +79,15 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "ccbccc3dc62631f22ff358ac418e52401ec770b4",
+      "blob": "276cbf9e2858c779297bb9f73b34170302949ec4",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb": {
-      "blob": "77ad69d2f59c80120f9d556d06224dd7dcb459ef",
+      "blob": "f4c53ad3092632ec6231e1ef813f931866e9d71c",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb.exe": {
-      "blob": "e740bafed7ce45ec9d7660a8b900c639d7af4eeb",
+      "blob": "3866eec5fafcd8c45ee351f7b100dfb4547dc064",
       "kind": "mirror"
     },
     ".claude/hooks/lib/compaction.sh": {
@@ -195,7 +195,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/ticks.sh": {
-      "blob": "f8ab90e692459bb1febbf4073b11bd436e7f645c",
+      "blob": "837db07f7ca8fee6cd7cb3be4f2a2082de38a82e",
       "kind": "mirror"
     },
     ".claude/settings.json": {
