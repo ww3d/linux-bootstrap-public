@@ -433,7 +433,7 @@ $carrierRoot = @('docs/', 'scripts/', 'src/', 'tests/', 'templates/',
 $carrierExempt = @('backlog.md', 'terminology.yml')
 
 # Exempt by full path: the wave writes .agents/manifest.json into every consumer, and the playbook carries
-# /VERSION instead (the consumer test below) - a base name would also pass any other manifest.json.
+# none (the consumer test below) - a base name would also pass any other manifest.json.
 $carrierExemptPath = @('.agents/manifest.json')
 
 # Exempt by folder: .agents/tech/local/ holds the consumer's own wrappers. A convention text names
@@ -456,7 +456,7 @@ $exemptFromPathCheck = @('templates/')
 $snapshotPrefix = @('docs/audit/', 'docs/handoffs/')
 
 # A consumer carries .agents/manifest.json, which the sync writes beside the mirror set; the
-# playbook carries /VERSION instead - .claude/hooks/read-confirm.sh tells the two apart the same way.
+# playbook carries none - .claude/hooks/read-confirm.sh tells the two apart the same way.
 $isConsumer = Test-Path -LiteralPath (Join-Path $root '.agents/manifest.json') -PathType Leaf
 
 # The mirror set as the sync manages it (Test-MirrorPath and the two Test-Managed*Path predicates of

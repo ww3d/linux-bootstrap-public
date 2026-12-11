@@ -55,8 +55,8 @@
 #         TICKS_REPLACE_RETRY (tries and pause in seconds when a reader holds the list under Windows, default 20:0.25),
 #         CLAUDE_PID (the agent host: the cap of close counts per process it started for the tool call),
 #         TICKS_TRANSCRIPT (the session transcript; the cap's fallback where that process cannot be told),
-#         TICKS_IMPL (bash: count, pending, sample, guard and legacy-check run in this script, else in pb ticks,
-#           ww3d/playbook#734),
+#         TICKS_IMPL (bash: open, check, count, pending, sample, guard and legacy-check run in this script,
+#           else in pb ticks, ww3d/playbook#734),
 #         TICKS_PB_BIN (the folder of the checked-in programs those commands start; default PLAYBOOK_PB_BIN, else bin/).
 set -uo pipefail
 
@@ -65,14 +65,31 @@ here="${BASH_SOURCE[0]%/*}"
 # keeps the bash original for every command; where no pb stands beside the hooks, the original runs as well.
 if [ "${TICKS_IMPL:-}" != bash ]; then
   case "${1:-}" in
-    count | pending | sample | guard | legacy-check)
+    open | check | count | pending | sample | guard | legacy-check)
+      # The shell's pid is the owner of the lock the command takes: a script's kill -0 finds it there.
+      export PB_SHELL_PID="$$"
       # shellcheck source=SCRIPTDIR/lib/pb-copy.sh
       . "$here/lib/pb-copy.sh"
       pb_copy_paths "${TICKS_PB_BIN:-${PLAYBOOK_PB_BIN:-$here/bin}}"
       # The program of this checkout, as in instance/hour-list.sh: the session's copy may be an older one without
       # these commands.
       # shellcheck disable=SC2154 # pb_source is set by pb_copy_paths
-      [ ! -f "$pb_source" ] || exec "$pb_source" ticks "$@" ;;
+      if [ -f "$pb_source" ]; then
+        # Git Bash would hand pb /d/x as D:/x, and pb would print and register another spelling than this script: it
+        # gets the words and PWD as typed, and the mounts only Git Bash knows (/tmp) to open files under them.
+        if command -v cygpath >/dev/null 2>&1 && [ -r /proc/mounts ]; then
+          PB_MOUNTS=""
+          while read -r folder point _; do
+            case "$point" in
+              /[A-Za-z]) ;;
+              /*) PB_MOUNTS+="${folder//\\040/ }"$'\t'"$point"$'\n' ;;
+            esac
+          done < /proc/mounts
+          export PB_MOUNTS
+        fi
+        export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='PWD;PB_MOUNTS'
+        exec "$pb_source" ticks "$@"
+      fi ;;
   esac
 fi
 

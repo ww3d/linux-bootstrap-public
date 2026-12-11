@@ -2,9 +2,9 @@
 name: controller-mode
 description: 'Steuernde Session fuer ein Repo: /controller-mode [repo] [design=wert] [review=wert]. Startet Design-, Dev- und Review-Sessions per Skill-Zeile, prueft sie am PR und merged nach dem Merge-Gate. Triggert bei "/controller-mode", "controller mode", "controller-modus". Nur fuer GitHub-Repos.'
 metadata:
-  version: "5.4.1"
+  version: "6.0.0"
   source: ww3d/playbook
-  checksum: "sha256:ca9ec401efd977c656a502616a98676f4f9e65dbbe05113f361124cf69853823"
+  checksum: "sha256:4b633315d9a743bcab36e0b6f288801ad885a082fe9e7041cc9d5203776bedfe"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -95,13 +95,10 @@ der Wecker ist nur Rueckfall.
    und gibt ihn frei; Punkte der Liste fuer den Maintainer (`.agents/rules/pr.md` § "Controller
    Mode") gehen vorher an ihn. Danach laufen Dev und Reviewer untereinander, bis der Reviewer `#N
    approved <sha>` meldet.
-4. **Vor dem Merge, gleichzeitig:** wo der Controller es je PR will, der zweite Blick der
-   Design-Session (`ccweb-prompt` § "Zweiter Blick", Anstoss als Hinweis), ihre Funde als neue Runde
-   in Phase 3; und je Plattform aus `**Full run:**` der `CLAUDE.md`, der am Merge-Head die Lauf-Zeile
-   fehlt, gleichzeitig der feste gefilterte Lauf (ohne ihn: die betroffenen Tests plus Waechterklassen; Linux in einer Web-Session,
-   Windows lokal) — die Dev-Session startet ihn
-   als eigene Session und traegt die Laufzeile ein; Windows bei einem Dev im Web faehrt der Merger
-   (`.agents/rules/pr.md` § "Test Runs").
+4. **Vor dem Merge:** wo der Controller es je PR will, der zweite Blick der Design-Session (`ccweb-prompt` §
+   "Zweiter Blick", Anstoss als Hinweis), ihre Funde als neue Runde in Phase 3. Die Laeufe je Plattform aus
+   `**Full run:**` der `CLAUDE.md` stehen schon vor „bereit“ (`dev-task` Schritt 4, `test-merge-ready.ps1
+   -BeforeReview`); Windows bei einem Dev im Web faehrt der Merger (`.agents/rules/pr.md` § "Test Runs").
 5. **Merge:** Schritt 5 unten; danach alle Sessions des Auftrags nach Pruefung ihrer Klone (nichts
    Ungepushtes) beenden und abraeumen.
 
@@ -138,7 +135,7 @@ der Wecker ist nur Rueckfall.
 ## Schritt 5: Merge
 
 - **Merge gate:** `pwsh scripts/common/test-merge-ready.ps1 -Repo <owner/repo> -Pr <n>` before every
-  merge — one run line with the fixed filtered run, without one the affected tests plus guard classes (`.agents/rules/pr.md` § "Test Runs")
+  merge — one run line of the fixed filtered run (without one: the affected tests plus guard classes) (`.agents/rules/pr.md` § "Test Runs")
   per platform is enough: it names the merge head and the current base, or one moved since
   only by files without code, it is green, and a review verdict names the head
   or a commit after which only what `.agents/rules/review.md` § "Review Comments" lists follows
@@ -147,7 +144,7 @@ der Wecker ist nur Rueckfall.
   (`scripts/common/test-pr-form.ps1`) is green, drawing a review's block "Form, blockt nie"; same
   account (`.agents/rules/review.md` § "Review Comments"): add `-SameAccount`.
 - **Before the merge** `pwsh scripts/common/get-status-block.ps1 -Repo <owner/repo> -Issue <anchor> -Check` runs for the anchor issue; a finding is
-  refreshed with `edit-issue-body.ps1 -Status` (`.agents/rules/carrier.md` § "Tracking Issue"), nothing else blocks.
+  refreshed with `edit-issue-body.ps1 -Status`, a missing section is created with `-Status -Create` (`.agents/rules/carrier.md` § "Tracking Issue"), nothing else blocks.
 - **Whoever merges reads every `WARN` of the gate** — a passed check that does not block, such as a
   platform excused by a `Not run:` line — and merges over it only where that reason holds under
   `.agents/rules/pr.md` § "Test Runs", the platform could not run; otherwise the missing run comes first.

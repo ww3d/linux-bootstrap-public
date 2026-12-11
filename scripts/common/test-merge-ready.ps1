@@ -102,7 +102,8 @@
        A pure revert needs no review either: the title starts with `revert: `, the author is ww3-claude-bot or
        ww3-claude, the PR has one commit, its body carries `Reverts: <owner/repo>#<n> <sha>` (full sha), that commit
        is on the first-parent line of the base and the PR's diff is the reverse of its diff (patch-id --verbatim in
-       the working copy, else the patches of the forge); a failing condition is named.
+       the working copy, else the patches of the forge); a failing condition is named. With -BeforeReview this check
+       does not run.
 
     6. Form. test-pr-form.ps1 (online, -Repo and -Pr) finds no form point: comment
        length, body headings, anchor, run line, spec file, wave evidence, size. A point the
@@ -198,12 +199,18 @@
     the forge data cannot tell this case from an author approving unreviewed work, so the switch carries it.
     Without it a verdict needs another account.
 
+.PARAMETER BeforeReview
+    The gate the dev runs before the PR is ready: every check but the review verdict, which prints as
+    `review verdict: skipped (before review)`; reviews and comments are not read. -SameAccount and
+    -MergeSha belong to the merge and end with exit 2.
+
 .PARAMETER Title
     Offline: the PR's title, for the pure revert of check 5.
 
 .PARAMETER ForgePatchesPath
     Offline: JSON `{ "commit": [ { "filename", "status", "patch" } ], "pr": [ ... ] }`, the files of the reverted
     commit and of the PR as the forge lists them, for the pure revert when the working copy at -Root lacks the head.
+
 
 .PARAMETER FormWaive
     The reason handed to test-pr-form.ps1 as -Waive, when the form check was waived at the anchor issue
@@ -220,7 +227,7 @@
 
 .OUTPUTS
     [string] one line per check and a verdict; with -Json one object (MergeReady,
-    Head, Check[] with Name, Ok, Warning, Finding).
+    Head, BeforeReview, Check[] with Name, Ok, Warning, Finding).
 
 .EXAMPLE
     ./scripts/common/test-merge-ready.ps1 -Repo ww3d/playbook -Pr 352
@@ -246,6 +253,7 @@ param(
     [string] $Root = '.',
     [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string] $MergeSha,
     [switch] $SameAccount,
+    [switch] $BeforeReview,
     [Parameter(ParameterSetName = 'Offline')][string] $Title,
     [Parameter(ParameterSetName = 'Offline')][string] $ForgePatchesPath,
     [string] $FormWaive,
@@ -255,6 +263,11 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ($BeforeReview -and ($SameAccount -or $MergeSha)) {
+    '-BeforeReview runs before the review: -SameAccount and -MergeSha do not apply'
+    exit 2
+}
 
 # --- Input ------------------------------------------------------------------
 # Every page of a REST endpoint, flattened: the reader the sibling scripts share.
@@ -331,8 +344,10 @@ if ($online) {
             "$($_.filename)"
             if ($_.PSObject.Properties['previous_filename']) { "$($_.previous_filename)" }
         })
-    $review = @(& $restItems -Endpoint "repos/$Repo/pulls/$Pr/reviews?per_page=100")
-    $comment = @(& $restItems -Endpoint "repos/$Repo/issues/$Pr/comments?per_page=100")
+    if (-not $BeforeReview) {
+        $review = @(& $restItems -Endpoint "repos/$Repo/pulls/$Pr/reviews?per_page=100")
+        $comment = @(& $restItems -Endpoint "repos/$Repo/issues/$Pr/comments?per_page=100")
+    }
     # Fetched once, on first use: the exception path reads the shas.
     $commitCache = @{}
     $commit = {
@@ -349,7 +364,7 @@ if ($online) {
     $head = $HeadSha
     $baseHead = $BaseSha
     if ($FilesPath) { $prFile = @(& $readJson $FilesPath | ForEach-Object { "$_" }) }
-    if ($ReviewsPath) {
+    if ($ReviewsPath -and -not $BeforeReview) {
         $data = & $readJson $ReviewsPath
         $author = if ($data.PSObject.Properties['author']) { "$($data.author)" } else { '' }
         if ($data.PSObject.Properties['reviews']) { $review = @($data.reviews) }
@@ -965,7 +980,7 @@ $patchIdOf = {
 }
 # $null for a PR whose title does not start with `revert: `; else Why (empty for a pure revert), Sha and Number.
 $pureRevert = & {
-    if ("$Title" -cnotmatch '^revert: ') { return $null }
+    if ($BeforeReview -or "$Title" -cnotmatch '^revert: ') { return $null }
     $found = [pscustomobject]@{ Why = ''; Sha = ''; Number = '' }
     $fail = { param([string] $Why) $found.Why = $Why; $found }
     if ($author.ToLowerInvariant() -notin 'ww3-claude-bot', 'ww3-claude') { return & $fail "(b) the author $author is not ww3-claude-bot or ww3-claude" }
@@ -1165,7 +1180,9 @@ foreach ($line in $verdictLine) {
 }
 # A revert title that fails a condition says which one, besides what the missing review says.
 $revertNote = if ($null -ne $pureRevert -and $pureRevert.Why) { "; not a pure revert: $($pureRevert.Why)" } else { '' }
-if ($changesBy.Count -gt 0) {
+if ($BeforeReview) {
+    & $add 'review-verdict' $true 'skipped (before review)'
+} elseif ($changesBy.Count -gt 0) {
     # Whatever a verdict line says: the latest state of another account stands until whoever merges dismisses it
     # (.claude/skills/controller-mode/SKILL.md, step 5). Where a verdict that holds for the head was written after it,
     # the finding names the review and the dismissal command.
@@ -1233,9 +1250,12 @@ if ($online) {
 $ready = @($check | Where-Object { -not $_.Ok }).Count -eq 0
 
 if ($Json) {
-    [pscustomobject]@{ MergeReady = $ready; Head = $head; Check = @($check) } | ConvertTo-Json -Depth 4
+    [pscustomobject]@{ MergeReady = $ready; Head = $head; BeforeReview = [bool]$BeforeReview; Check = @($check) } | ConvertTo-Json -Depth 4
 } else {
-    foreach ($item in $check) { "$(if (-not $item.Ok) { 'MISSING' } elseif ($item.Warning) { 'WARN   ' } else { 'OK     ' }) $($item.Name): $($item.Finding)" }
+    foreach ($item in $check) {
+        if ($BeforeReview -and $item.Name -eq 'review-verdict') { "review verdict: $($item.Finding)"; continue }
+        "$(if (-not $item.Ok) { 'MISSING' } elseif ($item.Warning) { 'WARN   ' } else { 'OK     ' }) $($item.Name): $($item.Finding)"
+    }
     if ($ready) { 'Verdict: merge-ready' } else { 'Verdict: NOT merge-ready' }
 }
 if (-not $ready) { exit 1 }

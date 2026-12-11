@@ -2,9 +2,9 @@
 name: dev-task
 description: 'Dev-Session: /dev-task [repo]#[N] arbeitet die Spec der Design-Runde auf ihrem Branch ab und oeffnet den Draft-PR; /dev-task "[auftrag]" pusht sofort Branch und Draft-PR mit dem Auftrag woertlich. Triggert bei "/dev-task", "dev-task", "setz issue #N um", "arbeite die spec ab". Nur fuer GitHub-Repos.'
 metadata:
-  version: "2.13.1"
+  version: "3.0.0"
   source: ww3d/playbook
-  checksum: "sha256:8006b80bf8a1c84500755ce437f1a648be1ab0a122b7a5df7aef0b3835f86230"
+  checksum: "sha256:9459d55bce45c227f8dc183f3da6b4fbe1f68fff7390b1debb93ad4bc94b44a3"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -79,7 +79,11 @@ REQ per `git grep` am Head belegt — gesucht wird der Code, den es verlangt, ni
 `scripts/common/test-pr-form.ps1`, Punkt `review-wave`); dann
 der feste gefilterte Lauf (ohne ihn: die betroffenen Tests plus Waechterklassen) am Head (`.agents/rules/pr.md` § "Test Runs"), Push, `pwsh scripts/common/test-pr-form.ps1 -Repo <owner/repo> -Pr <n>` gruen
 (Verzicht nur mit `-Waive "<Grund>"` und der Zeile `Form check waived: <Grund>` unter `## Design`
-des Tracking Issues), Draft → ready, Reviewer setzen (`gh api
+des Tracking Issues), `pwsh scripts/common/test-merge-ready.ps1 -Repo <owner/repo>
+-Pr <n> -BeforeReview` gruen — fehlt einer Plattform die Laufzeile, startet die Session den Lauf jetzt (Linux in einer
+Cloud-Session, `.agents/rules/pr.md` § "PR Lifecycle") oder schreibt, wo die Plattform nicht laufen konnte, die Zeile `Not run:`;
+bei einem Dev im Web zaehlt eine rote Zeile, die allein die fehlende Windows-Laufzeile nennt, nicht (den Lauf faehrt
+der Merger, `.agents/rules/pr.md` § "Test Runs"), Draft → ready, Reviewer setzen (`gh api
 repos/<owner>/<repo>/pulls/<n>/requested_reviewers -f "reviewers[]=<konto>"` je Konto), Laufzeilen
 im Body; dann die Abgabe an den Besitzer, im Controller-Modus `#N Head <sha> bereit`. Beim Schritt auf
 ready setzt die Session das Tracking Issue auf `state:review` und nimmt `state:dev` ab, wie in
