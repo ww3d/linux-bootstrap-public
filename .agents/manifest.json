@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "49.2.0",
-  "playbookCommit": "d4787e21120a12ba5c863ad1862d85d85685810c",
+  "playbookVersion": "49.3.0",
+  "playbookCommit": "5013d768c62de431afcd7d63cc1f44e2b9bfca2b",
   "stacks": [
     "other"
   ],
@@ -43,7 +43,7 @@
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "b03390b471869471dd0463fe7baa8865473f9a60",
+      "blob": "4db8a0fcef20438b8aef0d26968ed31d86dbc04f",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
@@ -419,7 +419,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-pr-form.ps1": {
-      "blob": "ab706d7a50bb2f5f5983be283289b84ef0557327",
+      "blob": "b9b64121e5de6abc3181c7dff6fa2d6acbc3609f",
       "kind": "mirror"
     },
     "scripts/common/test-pure-catch-up.ps1": {

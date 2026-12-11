@@ -28,7 +28,7 @@ holds, and the dev asks (§ "Questions and Follow-Up") whether the REQ is to be 
   (what changes for the maintainer and users, or „nichts fuer dich"), **Why:**, **Review focus:** (a real uncertainty,
   or „nichts Besonderes"). The author keeps it true at every push; `scripts/common/test-pr-form.ps1` reports a missing or empty
   line as a hint.
-- **A `feat`, a `fix` or a breaking change adds one changelog fragment:** a file `changelog/<UTC stamp>-<slug>.json` by `scripts/common/changelog-fragment.schema.json`, one sentence per language from the user's view; the PR writes no version number and does not edit `CHANGELOG.md` — the build sets the version, the roll-out marks the built commit with a tag, and the changelog of the package is rendered from the fragments. In a repo without the folder `changelog/` the repo's own rule holds until it switches.
+- **A `feat`, a `fix` or a breaking change adds one changelog fragment:** a file `changelog/<UTC stamp>-<slug>.json` by `scripts/common/changelog-fragment.schema.json`, one sentence per language from the user's view; the PR writes no version number and does not edit `CHANGELOG.md` (a PR that changes only products with a `CHANGELOG.md` of their own under `src/` edits that one and adds no fragment) — the build sets the version, the roll-out marks the built commit with a tag, and the changelog of the package is rendered from the fragments. In a repo without the folder `changelog/` the repo's own rule holds until it switches.
 - Related work that belongs to the order (`.agents/rules/code.md` § "Work Standard") is a "Carried
   along" sub-list under **What**.
 - Evidence only for what the diff does not show — test runs, benchmarks, "not verified" — with a

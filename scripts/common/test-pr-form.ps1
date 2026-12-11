@@ -38,6 +38,8 @@
     - changelog         - only where the base holds changelog/: a PR titled feat, fix or with a `!` adds a fragment
                           (changelog-fragment.schema.json); every added fragment passes test-changelog-fragment.ps1;
                           the title type matches the added fragments, as the build rates the version.
+                          No fragment is owed where every changed product file under src/ lies in a folder with its
+                          own CHANGELOG.md and the PR changes that CHANGELOG.md.
     - anchor-open       - the anchor issue is open.
     - moved-fix         - find-moved-fixes.ps1 reports none.
     - size              - over 1,000 changed lines or 40 files without `Size exception: <reason>`
@@ -382,7 +384,27 @@ if ((& $git @('ls-tree', '-d', '--name-only', $baseRef, 'changelog')).Line.Count
     # -M: a renamed old fragment is no new one; a name starting with a dot is a placeholder, no fragment.
     $fragment = @((& $git @('diff', '--name-only', '--diff-filter=A', '-M', "$baseRef...$head", '--', 'changelog/')).Line |
             Where-Object { $_.Trim() -and (Split-Path -Leaf $_) -notlike '.*' })
-    if (-not $fragment -and $hasType -and ($bang -or $titleType -in 'feat', 'fix')) {
+    # A product folder under src/ with its own CHANGELOG.md keeps it: where every changed product file lies in such a
+    # folder and the PR changes that CHANGELOG.md, no fragment is owed. Tests (also a src/<name>.Tests project) are no
+    # product files; every path counts, a rename or deletion with its old path (--no-renames).
+    $ownLog = $false
+    $every = & $git @('diff', '--name-only', '--no-renames', "$baseRef...$head")
+    $touched = @($every.Line | Where-Object { $_.Trim() })
+    $product = @($touched | Where-Object { $_ -match '^src/' -and $_ -notmatch $tests -and $_ -notmatch '(?i)(^|/)[^/]*\.tests?/' -and ($_ -split '/')[-1] -ne 'CHANGELOG.md' })
+    if ($every.Ok -and $product.Count -gt 0) {
+        $ownLog = $true
+        foreach ($file in $product) {
+            $dir = $file -replace '/[^/]*$'
+            $log = $null
+            while ($dir -match '/' -and -not $log) {
+                $probe = "$dir/CHANGELOG.md"
+                if ((& $git @('ls-tree', '--name-only', $head, '--', $probe)).Line.Count -gt 0) { $log = $probe }
+                $dir = $dir -replace '/[^/]*$'
+            }
+            if (-not $log -or $touched -notcontains $log) { $ownLog = $false; break }
+        }
+    }
+    if (-not $fragment -and -not $ownLog -and $hasType -and ($bang -or $titleType -in 'feat', 'fix')) {
         & $add 'changelog' 'no fragment under changelog/ for a feat, fix or breaking change'
     }
     $checkFragment = Join-Path $PSScriptRoot 'test-changelog-fragment.ps1'
