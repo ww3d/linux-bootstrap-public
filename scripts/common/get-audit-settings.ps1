@@ -15,8 +15,8 @@
 
     - Threshold: 30, or the number of a line `Audit threshold: <N>` in the
       repository's CLAUDE.md.
-    - FullRun, GuardClasses, FilteredRun: the text of the fields
-      `**Full run:**`, `**Guard classes:**` and `**Filtered run:**` of the
+    - FullRun, GuardClasses, FilteredRun, Build, GoLive: the text of the fields
+      `**Full run:**`, `**Guard classes:**`, `**Filtered run:**`, `**Build:**` and `**Go-live:**` of the
       CLAUDE.md section "Test Runs and Audit" (a field reaches to the next
       bullet, heading or blank line); $null when absent.
     - Platforms: the platform names listed after `platforms:` in the full-run
@@ -60,7 +60,7 @@
 
 .OUTPUTS
     [pscustomobject] with Threshold ([int]), Branch, CountRef, PrSubjectPattern,
-    SyncSubjectPattern, FullRun, Platforms ([string[]]), FilteredRun and GuardClasses;
+    SyncSubjectPattern, FullRun, Platforms ([string[]]), FilteredRun, GuardClasses, Build and GoLive;
     with -PlatformList the names as [string].
 
 .EXAMPLE
@@ -133,6 +133,8 @@ $fieldText = {
 $fullRun = & $fieldText 'Full run'
 $guardClasses = & $fieldText 'Guard classes'
 $filteredRun = & $fieldText 'Filtered run'
+$build = & $fieldText 'Build'
+$goLive = & $fieldText 'Go-live'
 
 # The platforms named after `platforms:` in the full-run field, split by the platform rule.
 $platforms = [string[]]@()
@@ -185,4 +187,6 @@ $global:LASTEXITCODE = 0
     Platforms          = $platforms
     FilteredRun        = $filteredRun
     GuardClasses       = $guardClasses
+    Build              = $build
+    GoLive             = $goLive
 }

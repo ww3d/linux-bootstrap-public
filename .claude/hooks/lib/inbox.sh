@@ -158,6 +158,17 @@ inbox_specs_of_box() { # side list, box id
       [ -z "$marks" ] || printf '%s\n' "$marks" ;;
   esac
 }
+# The rc keys of a box, one per line, a typed sentence resolved to its snt_ key; none for it where rc cannot be asked.
+inbox_keys_of_box() { # side list, box id
+  local spec
+  while IFS= read -r spec; do
+    case "$spec" in
+      u:*) inbox_there && inbox_key_of_uuid "${spec#u:}" && printf '%s\n' "$inbox_key" ;;
+      ?*) printf '%s\n' "$spec" ;;
+    esac
+  done <<< "$(inbox_specs_of_box "$1" "$2")"
+  return 0
+}
 
 # --- settling -----------------------------------------------------------------------------------------------------
 # The kind of a settle for a close: erledigt at a commit is done, at any other carrier carried; gelesen and abgelegt
@@ -172,18 +183,16 @@ inbox_receipt() { # how, reference
   esac
 }
 # "erledigt" for a key no box stands for passes the check a box passes (ww3d/playbook#688): the reference resolves, is
-# not older than the input and holds its key or its text from rc open. Exit 0 it holds, 1 refused, 3 not checkable now;
-# the reason in inbox_why.
+# not older than the input and holds its key, never only its text (ww3d/playbook#734). Exit 0 it holds, 1 refused,
+# 3 not checkable now; the reason in inbox_why.
 # shellcheck disable=SC2154 # r_kind is set by resolve_ref in resolve.sh, which every caller sources first
 inbox_check_key() { # key, reference
-  local f item core verdict rc text
+  local f item verdict rc text
   resolve_ref "$2" || { inbox_why="not a reference: '$2' (owner/repo#N, its URL, a comment URL, owner/repo@sha or qNNN)"; return 1; }
   f="$(hook_mktemp inbox-open)" || { inbox_why="no temp file"; return 3; }
   inbox_open_json "$f" || { rm -f "$f"; return 3; }
   item="$(jq -c --arg k "$1" 'first(.items[]? | select(.key == $k))' < "$f" | tr -d '\r')"; rm -f "$f"
   [ -n "$item" ] || { inbox_why="rc open of the seat shows no input with this key"; return 1; }
-  # rc cuts the text at 140 characters: the last word of a text that long may be half.
-  core="$(printf '%s' "$item" | jq -r '.text // "" | gsub("[\r\n]+"; " ") | if length >= 140 then sub("\\s*\\S*$"; "") else . end' | tr -d '\r')"
   verdict="$(resolve_core_evidence "$2" "$(printf '%s' "$item" | jq -r .at | tr -d '\r')" "$(ticks_now)")"; rc=$?
   if [ "$rc" -ne 0 ]; then
     inbox_why="$(printf '%s' "$verdict" | jq -r .why | tr -d '\r')"
@@ -192,12 +201,8 @@ inbox_check_key() { # key, reference
   fi
   text="$(printf '%s' "$verdict" | jq -r .text)"
   ticks_id_found "$text" "$(jq -nc --arg k "$1" '{key: $k, dlv: $k}')" && return 0
-  ticks_core_found "$text" "$core"; rc=$?
-  case "$rc" in
-    0) return 0 ;;
-    1) inbox_why="the text of the input is not in $(printf '%s' "$verdict" | jq -r .ref | tr -d '\r'): $core"; return 1 ;;
-    *) inbox_why="the text of the input was not compared"; return 3 ;;
-  esac
+  inbox_why="the id of the input, $1, is not in $(printf '%s' "$verdict" | jq -r .ref | tr -d '\r'): its text does not count"
+  return 1
 }
 # One call of rc settle. Exit 0 acknowledged, or filed in rc's basket (exit 12); 2 refused for good (usage, or no such
 # key in the seat's book); else 1 to try again, 124 where rc did not answer in time. The reason in inbox_why.

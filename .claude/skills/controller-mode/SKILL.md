@@ -2,9 +2,9 @@
 name: controller-mode
 description: 'Steuernde Session fuer ein Repo: /controller-mode [repo] [design=wert] [review=wert]. Startet Design-, Dev- und Review-Sessions per Skill-Zeile, prueft sie am PR und merged nach dem Merge-Gate. Triggert bei "/controller-mode", "controller mode", "controller-modus". Nur fuer GitHub-Repos.'
 metadata:
-  version: "5.4.0"
+  version: "5.4.1"
   source: ww3d/playbook
-  checksum: "sha256:e2f9741344e5671249a610eee020a48f2368374fc90af8fdbabdd5ea527a1f7b"
+  checksum: "sha256:ca9ec401efd977c656a502616a98676f4f9e65dbbe05113f361124cf69853823"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -98,7 +98,7 @@ der Wecker ist nur Rueckfall.
 4. **Vor dem Merge, gleichzeitig:** wo der Controller es je PR will, der zweite Blick der
    Design-Session (`ccweb-prompt` § "Zweiter Blick", Anstoss als Hinweis), ihre Funde als neue Runde
    in Phase 3; und je Plattform aus `**Full run:**` der `CLAUDE.md`, der am Merge-Head die Lauf-Zeile
-   fehlt, gleichzeitig ein Lauf der betroffenen Tests plus Waechterklassen (Linux in einer Web-Session,
+   fehlt, gleichzeitig der feste gefilterte Lauf (ohne ihn: die betroffenen Tests plus Waechterklassen; Linux in einer Web-Session,
    Windows lokal) — die Dev-Session startet ihn
    als eigene Session und traegt die Laufzeile ein; Windows bei einem Dev im Web faehrt der Merger
    (`.agents/rules/pr.md` § "Test Runs").
@@ -138,7 +138,7 @@ der Wecker ist nur Rueckfall.
 ## Schritt 5: Merge
 
 - **Merge gate:** `pwsh scripts/common/test-merge-ready.ps1 -Repo <owner/repo> -Pr <n>` before every
-  merge — one run line with the affected tests plus guard classes (`.agents/rules/pr.md` § "Test Runs")
+  merge — one run line with the fixed filtered run, without one the affected tests plus guard classes (`.agents/rules/pr.md` § "Test Runs")
   per platform is enough: it names the merge head and the current base, or one moved since
   only by files without code, it is green, and a review verdict names the head
   or a commit after which only what `.agents/rules/review.md` § "Review Comments" lists follows

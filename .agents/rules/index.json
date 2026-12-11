@@ -1,5 +1,5 @@
 {
-  "playbookVersion": "48.3.0",
+  "playbookVersion": "49.1.0",
   "rules": [
     {
       "trigger": "agents",
@@ -53,13 +53,13 @@
       "trigger": "pr",
       "path": ".agents/rules/pr.md",
       "readBefore": "opening or maintaining a pull request",
-      "budgetTokens": 4550
+      "budgetTokens": 4950
     },
     {
       "trigger": "review",
       "path": ".agents/rules/review.md",
       "readBefore": "posting a review",
-      "budgetTokens": 1700
+      "budgetTokens": 1750
     },
     {
       "trigger": "session",

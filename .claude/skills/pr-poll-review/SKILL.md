@@ -2,9 +2,9 @@
 name: pr-poll-review
 description: 'Reviewt einen GitHub Pull Request iterativ bis zum Approve (reviewer-Rolle). Triggert bei "review und wenn ok approve", "pr pollen", "check PR [ref]", "approve sobald die changes da sind", "rere". Nicht fuer einen einmaligen Review ohne Approve. Nur fuer GitHub-PRs.'
 metadata:
-  version: "14.14.0"
+  version: "15.0.0"
   source: ww3d/playbook
-  checksum: "sha256:9aa07d1f1e09f62ee9c847bd9d30d32f229778c100dd9df89a484a12071d66f9"
+  checksum: "sha256:402f130afe336075e219d59d16cb49e699bb232727fa33b2b5325289edec2451"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -87,7 +87,7 @@ Ab hier sperrt Form nie: das Skript aus Schritt 0 laeuft am neuen Head erneut; s
    Die Checks aus Phase 1 auf das neu Dazugekommene anwenden; bei `once` nur der Blick aus `reference/review-modes.md`.
 4.
    - Alle blockierenden adressiert, keine neuen → Phase 4.
-   - Rest- oder Neu-Punkte → sammeln → Freigabe-Gate (bei `once` ohne), Zeilen-Datei, Review-Head (Phase 1, Schritte 4-5) → posten → die in dieser Runde adressierten Threads sofort resolven (`resolve_thread` mit `threadId=PRRT_...`; mit `gh` die Mutation `resolveReviewThread`) → `reviewed_sha` aktualisieren, zurueck zu Phase 2.
+   - Rest- oder Neu-Punkte → sammeln → Freigabe-Gate (bei `once` ohne), Zeilen-Datei, Review-Head (Phase 1, Schritte 4-5) → posten → die in dieser Runde adressierten Threads sofort resolven (`resolve_thread` mit `threadId=PRRT_...`; mit `gh` die Mutation `resolveReviewThread`) → `reviewed_sha` aktualisieren, zurueck zu Phase 2. Bei `once` gibt es nach dem Blick kein Zurueck zu Phase 2: blockiert er wieder, gilt der Halt aus `reference/review-modes.md`.
 
 ## Phase 4: Resolve + Abschluss
 
@@ -114,7 +114,7 @@ Wenn sauber (keine neuen Punkte), ohne Freigabe; vor jedem Post laeuft der Revie
 
 - Im Controller-Modus sofort `APPROVE`, ohne Zusatzrunde. Der Body traegt Kurzfassung, Laeufe, die Zeilen-Datei als `jsonl`-Block mit Dateinamen und die Zeile `Review-Verdict: approve <head-sha>`, die das Verwerfen des Approves ueberlebt. Die
   Zeilen-Datei pusht der Controller allein und direkt vor dem Merge.
-- Ohne Controller zuerst Report und Zeilen-Datei als Kommentar-Review; am neuen Head, der nur die Zeilen-Datei hinzufuegt oder bewiesen nur nachzieht (Phase 3, Schritt 1), das `APPROVE` ohne neue Freigabe — sonst Report und Freigabe neu.
+- Ohne Controller zuerst Report und Zeilen-Datei als Kommentar-Review; am neuen Head, der nur die Zeilen-Datei hinzufuegt oder bewiesen nur nachzieht (Phase 3, Schritt 1), das `APPROVE` ohne neue Freigabe — sonst Report und Freigabe neu. Der Report dieses Kommentar-Reviews traegt die Zeile `Verdikt: Sauber`; an ihr laesst die Rundensperre das `APPROVE` durch.
 
 Lag der Bericht im Web auf `review/<N>-report`, loescht der Reviewer diesen Branch nach dem Approve
   (`gh api -X DELETE repos/<repo>/git/refs/heads/review/<N>-report`).

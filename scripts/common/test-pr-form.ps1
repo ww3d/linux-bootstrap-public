@@ -25,7 +25,7 @@
                           each list item is a link and nothing else.
     - body-terminology  - check-terminology.ps1 -BodyPath is clean.
     - run-line          - a well-formed run line under "How tested" names the head, or an ancestor after which only
-                          review ledger commits follow.
+                          review ledger commits follow, or the merge stand given as -MergeSha (head plus current base).
     - spec-file         - each task spec the PR adds or changes under docs/tasks/: frontmatter, REQ numbers gapless
                           inside each block of a hundred, each ticked or
                           `not delivered:`, a `Review-Mode:` line whose value is a block of review-modes.md
@@ -35,6 +35,9 @@
                           from the PR body; none declared is `once`): a line of the body with model and the finding
                           count per label issue, nitpick and question, for `hard` the wave report (`Wave <n>`), for
                           every other value but `soft` the counter-wave (`Counter-wave`).
+    - changelog         - only where the base holds changelog/: a PR titled feat, fix or with a `!` adds a fragment
+                          (changelog-fragment.schema.json); every added fragment passes test-changelog-fragment.ps1;
+                          the title type matches the added fragments, as the build rates the version.
     - anchor-open       - the anchor issue is open.
     - moved-fix         - find-moved-fixes.ps1 reports none.
     - size              - over 1,000 changed lines or 40 files without `Size exception: <reason>`
@@ -73,8 +76,21 @@
 .PARAMETER BaseRef
     Offline: the base of the diff. Default origin/main. Online the PR's base commit.
 
+.PARAMETER Title
+    Offline: the PR title; without it only the added fragments are checked, not the title rules.
+    Online the PR's own title.
+
 .PARAMETER HeadSha
     Offline: the PR head. Default HEAD of -Root.
+
+.PARAMETER MergeSha
+    The merge stand (test merge of the head and the current base): a run line at it holds for the head, as in
+    test-merge-ready.ps1 -MergeSha, when it is the merge of exactly the head and the base head with the tree that
+    git merge-tree builds from them without a conflict.
+
+.PARAMETER BaseSha
+    With -MergeSha: the current head of the base branch the merge stand must have as second parent. Default the base
+    commit of the diff (online the PR's base.sha, which may lag a moved base).
 
 .PARAMETER Waive
     The reason to let the run pass; the anchor issue must carry the same line.
@@ -106,7 +122,10 @@ param(
     [Parameter(ParameterSetName = 'Offline')][string] $MovedFixesPath,
     [Parameter(ParameterSetName = 'Offline')][string] $BaseRef = 'origin/main',
     [Parameter(ParameterSetName = 'Offline')][string] $HeadSha,
+    [Parameter(ParameterSetName = 'Offline')][string] $Title,
     [string] $Root = '.',
+    [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string] $MergeSha,
+    [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string] $BaseSha,
     [string] $Waive,
     [switch] $Json,
     [datetime] $Today = [datetime]::UtcNow
@@ -118,6 +137,7 @@ $ErrorActionPreference = 'Stop'
 $withUtf8Output = Join-Path $PSScriptRoot 'invoke-utf8-output.ps1'
 $invokeGh = Join-Path $PSScriptRoot 'invoke-gh.ps1'
 . (Join-Path $PSScriptRoot 'read-run-line.ps1')
+. (Join-Path $PSScriptRoot 'get-merge-stand.ps1')
 $finding = [System.Collections.Generic.List[pscustomobject]]::new()
 # A hint is printed and counted nowhere: the exit code stays as the findings leave it.
 $hint = [System.Collections.Generic.List[string]]::new()
@@ -149,6 +169,7 @@ try {
         if ($reply.ExitCode -ne 0) { throw "gh api pulls/$Pr failed: $($reply.Error)" }
         $pull = ($reply.Output -join "`n") | ConvertFrom-Json
         $body = "$($pull.body)"
+        $Title = "$($pull.title)"
         $head = "$($pull.head.sha)"
         $baseRef = "$($pull.base.sha)"
         # The working copy may not hold the PR's commits (a clone that never fetched them): fetch what is missing.
@@ -249,10 +270,14 @@ $runHead = @($runText | Where-Object { $_.Section -match '(?i)^How tested\b' } |
         if ($read) { $read.Sha }
     })
 # A run line holds for the head, or for an ancestor after which only review ledger commits follow (no run line owed).
+# The merge stand (-MergeSha) counts only as the merge of exactly the head and the base head, built without conflict.
+$baseHead = & $git @('rev-parse', '--verify', '--quiet', "$(if ($BaseSha) { $BaseSha } else { $baseRef })^{commit}")
+$mergeStand = if ($baseHead.Ok -and $baseHead.Line.Count -gt 0) { Get-MergeStand -Git $git -MergeSha $MergeSha -Head $head -BaseHead "$($baseHead.Line[0])".Trim() } else { '' }
 $ledgerOnly = '(?i)^docs/decisions/[^/]+-ledger\.jsonl$'
 $holdsFor = {
     param([string] $Sha)
     if ($head.StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    if ($mergeStand -and $Sha.Length -ge 7 -and $mergeStand.StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase)) { return $true }
     $full = & $git @('rev-parse', '--verify', '--quiet', "$Sha^{commit}")
     if (-not $full.Ok -or $full.Line.Count -eq 0) { return $false }
     $ancestor = & $git @('merge-base', '--is-ancestor', "$($full.Line[0])", $head)
@@ -262,7 +287,7 @@ $holdsFor = {
 }
 if ($runHead.Count -eq 0) { & $add 'run-line' 'no well-formed run line under "How tested" (Run | Head | Base | Mode | ... as in .agents/rules/pr.md "Test Runs")' }
 elseif (-not (@($runHead | Where-Object { & $holdsFor $_ }).Count)) {
-    & $add 'run-line' "no run line names the head $($head.Substring(0, [Math]::Min(7, $head.Length))) (or an ancestor followed only by review ledger commits)"
+    & $add 'run-line' "no run line names the head $($head.Substring(0, [Math]::Min(7, $head.Length))) (or an ancestor followed only by review ledger commits, or the merge stand -MergeSha)"
 }
 
 # --- Diff: size and comment length ----------------------------------------------
@@ -345,6 +370,49 @@ foreach ($file in $added.Keys) {
         if ($isComment.ContainsKey($n) -and $text.Length -gt 120) {
             & $add 'comment-length' "comment line of $($text.Length) characters, 120 at most" "${file}:${n}"
         }
+    }
+}
+
+# Changelog fragments: only where the base already holds changelog/. The build rates the version from the
+# fragments, so the title type has to agree with what the PR adds (.agents/rules/pr.md, "PR / MR Description").
+if ((& $git @('ls-tree', '-d', '--name-only', $baseRef, 'changelog')).Line.Count -gt 0) {
+    $hasType = $Title -match '^(?<type>\w+)(?:\([^)]*\))?(?<bang>!)?:'
+    $titleType = if ($hasType) { $Matches['type'].ToLowerInvariant() }
+    $bang = $hasType -and [bool]$Matches['bang']
+    # -M: a renamed old fragment is no new one; a name starting with a dot is a placeholder, no fragment.
+    $fragment = @((& $git @('diff', '--name-only', '--diff-filter=A', '-M', "$baseRef...$head", '--', 'changelog/')).Line |
+            Where-Object { $_.Trim() -and (Split-Path -Leaf $_) -notlike '.*' })
+    if (-not $fragment -and $hasType -and ($bang -or $titleType -in 'feat', 'fix')) {
+        & $add 'changelog' 'no fragment under changelog/ for a feat, fix or breaking change'
+    }
+    $checkFragment = Join-Path $PSScriptRoot 'test-changelog-fragment.ps1'
+    $anyBreaking = $false
+    foreach ($path in $fragment) {
+        if ($path -notmatch '^changelog/[^/]+$') { & $add 'changelog' "${path}: the file lies in a subfolder, it belongs directly under changelog/" }
+        $folder = Join-Path ([IO.Path]::GetTempPath()) "pr-form-fragment-$([guid]::NewGuid().ToString('N'))"
+        $copy = Join-Path $folder (Split-Path -Leaf $path)
+        $content = & $git @('show', "${head}:$path")
+        if (-not $content.Ok) { $unread.Add("$path could not be read at the head"); continue }
+        try {
+            $null = New-Item -ItemType Directory -Path $folder
+            [IO.File]::WriteAllText($copy, ($content.Line -join "`n"))
+            foreach ($row in @(& $checkFragment -Path $copy)) { & $add 'changelog' ("$row".Replace($copy, $path)) }
+            $global:LASTEXITCODE = 0
+        } finally { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        $data = try { $content.Line -join "`n" | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { $null }
+        if ($data -is [hashtable] -and $data['breaking'] -eq $true) { $anyBreaking = $true }
+        if ($data -isnot [hashtable] -or -not $hasType) { continue }
+        $why = [System.Collections.Generic.List[string]]::new()
+        if ($titleType -eq 'fix' -and -not $bang -and $data['type'] -notin 'fixed', 'security') {
+            $why.Add("type '$($data['type'])' is neither fixed nor security")
+        }
+        if (-not $bang -and $data['breaking'] -eq $true) { $why.Add('breaking is true and the title has no !') }
+        if (-not $bang -and $titleType -notin 'feat', 'fix') { $why.Add("a $titleType change without ! owes no fragment") }
+        foreach ($reason in $why) { & $add 'changelog' "title type $titleType does not match fragment $path ($reason)" }
+    }
+    # A `!` makes the build rate a major version, which a fragment with breaking true carries.
+    if ($hasType -and $bang -and $fragment -and -not $anyBreaking) {
+        & $add 'changelog' "title type $titleType does not match fragment $($fragment[0]) (the title has ! and no fragment says breaking true)"
     }
 }
 

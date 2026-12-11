@@ -153,9 +153,8 @@ Additive to `.agents/rules/pr.md` § "Session Traffic"; the same messages travel
 Started with the skill line `/controller-mode <owner/repo> [design=<value>] [review=<value>]` (§ "Modes"); the
 start lines of every seat stand once, in that skill's start-line table. Besides the skill line the
 start may carry the sender, the session-delivery tool's reporting commands (§ "Steering Messages"),
-the maintainer's order verbatim, for the reviewer of the review loop the dev's name, for a design session its `design=<value>` (§ "Modes"), and, for a web
-start, the block "ES GILT WIE IMMER" of `texts/onenote-template.md` (between the `===` lines) word for
-word — a local session loads it itself — and nothing else. A controller started without an order of its own — the maintainer gives it in the
+the maintainer's order verbatim, for the reviewer of the review loop the dev's name, and for a design session its
+`design=<value>` (§ "Modes") — and nothing else. A controller started without an order of its own — the maintainer gives it in the
 window — reads the playbook, gives its receipt and waits: it reads and prioritises nothing open and
 starts no worker without the maintainer's order. A controller's successor takes the open orders at
 its tracking issue (the body, `## Order`) and the sessions it takes over as its order, and waits
@@ -172,11 +171,11 @@ travels verbatim with the start until it does.
   in the tracking issue; its questions go to the controller. The controller starts the dev session
   and the review session with their start lines (`controller-mode`). Every mandatory step of the
   playbook and the skills stays; only the seats are cast differently.
-- After three fix rounds on one PR without an approve (mode `once`: a blocked round 3 goes to the
-  maintainer instead), or once the same bug class is a blocking finding in two rounds in a row (a
-  circle), the review loop halts: the controller re-assesses the
-  approach (the finding's search, a design question or a new cut of the task) and steers, with the
-  decision noted on the tracking issue — a status alone, and carrying on, is not enough.
+- After three fix rounds on one PR without an approve (mode `once`: once the look of round 2 blocks again), or once
+  the same bug class is a blocking finding in two rounds in a row (a circle), the review loop halts: the controller
+  re-assesses the approach (the finding's search, a design question or a new cut of the task) and steers, with the
+  decision noted on the tracking issue — a status alone, and carrying on, is not enough; no line and no message
+  continues a halted loop.
 - At `state:merge-ready` the tracking issue gets a short guide for the maintainer: what is new, why,
   where, and the commands to try it.
 

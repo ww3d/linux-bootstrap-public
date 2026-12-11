@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "changelog-fragment.schema.json",
+  "title": "Changelog fragment",
+  "description": "One changelog fragment of a pull request: changelog/<UTC stamp>-<slug>.json. The build sets the version; the changelog of the package is rendered from the fragments.",
+  "type": "object",
+  "required": ["type", "text"],
+  "additionalProperties": false,
+  "$defs": {
+    "languageText": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^([A-Za-z]{2,8}|[xX])(-[A-Za-z0-9]{1,8})*$(?!\\n)" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "textList": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+  },
+  "properties": {
+    "type": { "enum": ["added", "changed", "deprecated", "removed", "fixed", "security"], "description": "Kind of change." },
+    "text": { "$ref": "#/$defs/languageText", "description": "One sentence per language (BCP-47 key), from the user's view." },
+    "breaking": { "type": "boolean", "description": "True for a change that breaks existing users." },
+    "short": { "$ref": "#/$defs/languageText", "description": "A shorter form of text, per language." },
+    "issue": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+#\\d+$(?!\\n)", "description": "<owner>/<repo>#<n>." },
+    "req": { "$ref": "#/$defs/textList", "description": "Requirement ids the change meets." },
+    "decision": { "$ref": "#/$defs/textList", "description": "Decisions the change carries out." },
+    "audience": { "enum": ["user", "developer"], "description": "Who reads the entry." },
+    "package": { "type": "string", "minLength": 1, "description": "The package the entry belongs to." },
+    "rollback": { "type": "string", "minLength": 1, "description": "How to take the change back." }
+  }
+}

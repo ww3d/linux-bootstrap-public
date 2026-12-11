@@ -1,7 +1,7 @@
 ---
 trigger: review
 read-before: posting a review
-budgetTokens: 1700
+budgetTokens: 1750
 ---
 
 Read before: posting a review
@@ -77,6 +77,8 @@ The dividing line is **who has to answer**, not importance.
   message, carries it to its carrier and names the successor to the sender — the reviewer then
   writes to the successor; where an owner drops out without a successor, the questions go to the
   owner above, last to the maintainer.
-- **Round barrier:** in mode `once` a blocked round 3 goes to the maintainer, in controller mode via
-  the controller. Where the same bug class is a blocking finding in two rounds in a row (a circle),
-  the review loop halts: the controller re-assesses and notes its decision on the tracking issue.
+- **Round barrier:** in mode `once` the look of round 2 that blocks again halts the review loop — there is no round
+  3: the reviewer puts the open points to its owner as a blocking question and reviews no further; the owner
+  re-assesses (a question to the design round where the spec is unclear, otherwise to the maintainer, in controller
+  mode via the controller) and notes the decision with its source on the tracking issue. Where the same bug class is a
+  blocking finding in two rounds in a row (a circle), the review loop halts the same way.

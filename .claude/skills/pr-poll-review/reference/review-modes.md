@@ -84,10 +84,12 @@ an den Maintainer; die Entscheidung steht in der Zeilen-Datei der Runde als `acc
 Ab Runde 2 liest der Pruefer nur `git diff <gepruefter Head>..<neuer Head>`. Ein frueherer
 blockierender Punkt ist zu, wenn sein Fehlerfall am neuen Head das richtige Ergebnis liefert oder
 seine Regel dort erfuellt ist (dieselbe Suche der Fehlerart). Neue Punkte nur an Zeilen, die die
-Korrektur geaendert hat; kein Lesen ueber den Diff hinaus, keine Aufrufer-Suche.
+Korrektur geaendert hat; kein Lesen ueber den Diff hinaus, keine Aufrufer-Suche. Was dem Blick an unveraendertem
+Code auffaellt, haelt nicht auf: es steht als `suggestion: (non-blocking) (pre-existing)` im Bericht, und der Autor
+traegt es als eigenen Punkt unter `## Open points` des Tracking Issues ein.
 
-Runde 1 voll, Runden 2 und 3 je ein Blick. Blockiert der Blick der Runde 3 wieder, geht der PR an den
-Maintainer (im Controller-Modus ueber den Controller); die Zeile `Review-Round-Decision:` vor Runde 4
-traegt seine Entscheidung mit Quelle. Die Kreis-Regel (`.agents/rules/review.md` § "Hand-Back and Owner Change")
-bleibt.
+Runde 1 voll, Runde 2 ein Blick. Blockiert der Blick wieder, gibt es keine dritte Runde: der Pruefer stellt
+seinem Besitzer die blockierende Frage mit den offenen Punkten (`.agents/rules/pr.md` § "Session Traffic") und
+reviewt nicht weiter; der Besitzer bewertet neu und haelt die Entscheidung mit Quelle am Tracking Issue fest
+(`.agents/rules/review.md` § "Hand-Back and Owner Change"). Die Kreis-Regel dort bleibt.
 ```

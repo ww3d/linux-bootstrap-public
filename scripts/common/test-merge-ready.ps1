@@ -12,8 +12,8 @@
 
     1. Run line for the head. The newest `filtered` or `full` run line under
        the heading "How tested" names the head the PR has now (Head equal to
-       the head OID, or a prefix of at least 7 characters): the affected tests
-       plus the guard classes at the merge head (.agents/rules/pr.md, section
+       the head OID, or a prefix of at least 7 characters): the fixed filtered
+       run (without one: the affected tests plus the guard classes) at the merge head (.agents/rules/pr.md, section
        "Test Runs"); a `full` run holds them. Newest goes by the commit
        order, not by the place in the body: the line naming the head, else the
        one naming the youngest ancestor of the head (order from -CommitsPath,
@@ -99,6 +99,10 @@
        body still counts. A doc-only
        PR (only docs/** and root *.md other than AGENTS.md and CLAUDE.md) needs no verdict
        (this script, $docOnly).
+       A pure revert needs no review either: the title starts with `revert: `, the author is ww3-claude-bot or
+       ww3-claude, the PR has one commit, its body carries `Reverts: <owner/repo>#<n> <sha>` (full sha), that commit
+       is on the first-parent line of the base and the PR's diff is the reverse of its diff (patch-id --verbatim in
+       the working copy, else the patches of the forge); a failing condition is named.
 
     6. Form. test-pr-form.ps1 (online, -Repo and -Pr) finds no form point: comment
        length, body headings, anchor, run line, spec file, wave evidence, size. A point the
@@ -194,6 +198,13 @@
     the forge data cannot tell this case from an author approving unreviewed work, so the switch carries it.
     Without it a verdict needs another account.
 
+.PARAMETER Title
+    Offline: the PR's title, for the pure revert of check 5.
+
+.PARAMETER ForgePatchesPath
+    Offline: JSON `{ "commit": [ { "filename", "status", "patch" } ], "pr": [ ... ] }`, the files of the reverted
+    commit and of the PR as the forge lists them, for the pure revert when the working copy at -Root lacks the head.
+
 .PARAMETER FormWaive
     The reason handed to test-pr-form.ps1 as -Waive, when the form check was waived at the anchor issue
     (`Form check waived: <reason>` under "## Design").
@@ -235,6 +246,8 @@ param(
     [string] $Root = '.',
     [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string] $MergeSha,
     [switch] $SameAccount,
+    [Parameter(ParameterSetName = 'Offline')][string] $Title,
+    [Parameter(ParameterSetName = 'Offline')][string] $ForgePatchesPath,
     [string] $FormWaive,
     [string] $FormScript,
     [switch] $Json
@@ -277,6 +290,7 @@ $git = {
 $knownCommit = [System.Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::Ordinal)
 $resolveCommits = Join-Path $PSScriptRoot 'resolve-git-commits.ps1'
 . (Join-Path $PSScriptRoot 'read-run-line.ps1')
+. (Join-Path $PSScriptRoot 'get-merge-stand.ps1')
 $learnCommit = {
     param([string[]] $Sha)
     $ask = @($Sha | Where-Object { -not $knownCommit.ContainsKey($_) } | Select-Object -Unique)
@@ -308,6 +322,7 @@ $workingCopy = $Root
 if ($online) {
     $pull = @(& $restItems -Endpoint "repos/$Repo/pulls/$Pr")[0]
     $body = "$($pull.body)"
+    $Title = if ($pull.PSObject.Properties['title']) { "$($pull.title)" } else { '' }
     $head = "$($pull.head.sha)"
     $author = "$($pull.user.login)"
     $baseHead = "$(@(& $restItems -Endpoint "repos/$Repo/branches/$($pull.base.ref)")[0].commit.sha)"
@@ -485,16 +500,7 @@ foreach ($raw in ($body -split "`r?`n")) {
 
 # The merge stand (-MergeSha) counts only as the merge of exactly the head and the base head, with the tree that
 # git merge-tree --write-tree builds from them without a conflict: no own conflict resolution, no further edit.
-$mergeStand = ''
-if ($MergeSha -and $head -and $baseHead) {
-    $parent = @((& $git @('rev-list', '--parents', '-n', '1', $MergeSha)).Line | ForEach-Object { "$_".Trim() -split '\s+' })
-    $sameSha = { param([string] $A, [string] $B) $A.StartsWith($B, [StringComparison]::OrdinalIgnoreCase) -or $B.StartsWith($A, [StringComparison]::OrdinalIgnoreCase) }
-    if ($parent.Count -eq 3 -and (& $sameSha $parent[0] $MergeSha) -and (& $sameSha $parent[1] $head) -and (& $sameSha $parent[2] $baseHead)) {
-        $built = & $git @('merge-tree', '--write-tree', $parent[1], $parent[2])
-        $tree = & $git @('rev-parse', "$($parent[0])^{tree}")
-        if ($built.Ok -and $tree.Ok -and "$($built.Line[0])".Trim() -eq "$($tree.Line[0])".Trim()) { $mergeStand = $parent[0] }
-    }
-}
+$mergeStand = Get-MergeStand -Git $git -MergeSha $MergeSha -Head $head -BaseHead $baseHead
 $namesHead = {
     param([string] $Sha)
     $Sha.Length -ge 7 -and ($head.StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or
@@ -702,7 +708,8 @@ $resolvedNoteOf = {
 # The run lines checks 1 and 2 rely on, and whether the Basis of the test run lines counts.
 $relied = [System.Collections.Generic.List[pscustomobject]]::new()
 $basisCounts = $false
-# A test run is a `filtered` run (the affected tests plus the guard classes) or a `full` one, which holds them.
+# A test run is a `filtered` run (the fixed one; without one the affected tests plus the guard classes)
+# or a `full` one, which holds them.
 # A diff without code owes its format line, which a filtered run does not replace: only a full one counts there.
 $testLine = @($runLine | Where-Object { $_.Mode -eq 'full' -or ($_.Mode -eq 'filtered' -and -not $noCode) })
 $newestTest = & $newestOf $testLine
@@ -742,7 +749,7 @@ if ($newestTest -and (& $namesHead $newestTest.Sha)) {
     $why = & $notCovering $newestTest.Sha
     $at = "newest $($newestTest.Mode) run line names $(& $short $newestTest.Sha), the head is $(& $short $head)"
     if ($why) {
-        & $add 'run-line' $false "$at; $why; the affected tests plus the guard classes are owed at the merge head$note$(& $stampNote)"
+        & $add 'run-line' $false "$at; $why; the fixed filtered run (without one: the affected tests plus the guard classes) is owed at the merge head$note$(& $stampNote)"
     } else {
         & $add 'run-line' $true "$at; every commit after it touches only a review ledger file$note$(& $stampNote)"
     }
@@ -894,6 +901,104 @@ $writtenAt = {
     param($Item)
     $stamp = foreach ($name in 'submitted_at', 'created_at') { if ($Item.PSObject.Properties[$name]) { $Item.$name; break } }
     if ($null -ne $stamp) { & $instantOf $stamp } else { $null }
+}
+
+# 5a. a pure revert needs no review: the six conditions in order, the first that fails named.
+# A patch as text for comparison: hunk headers (reversed with -Invert) and changed lines with their signs, a run of
+# removals before its additions, context kept, the text after a header left out. A "\ No newline" line stays with the
+# line before it, wherever that line goes.
+$changeOf = {
+    param([string] $Patch, [bool] $Invert)
+    $out = [System.Collections.Generic.List[string]]::new()
+    $removed = [System.Collections.Generic.List[string]]::new()
+    $added = [System.Collections.Generic.List[string]]::new()
+    $flush = { $out.AddRange($removed); $out.AddRange($added); $removed.Clear(); $added.Clear() }
+    $last = $out
+    foreach ($line in ($Patch -split "`r?`n")) {
+        # Inverted, a plus line is a removal and a minus line an addition; $last is set by plain assignment,
+        # since a list taken from an if expression would be unrolled.
+        if ($line.StartsWith('+')) {
+            if ($Invert) { $last = $removed; $last.Add("-$($line.Substring(1))") } else { $last = $added; $last.Add($line) }
+        } elseif ($line.StartsWith('-')) {
+            if ($Invert) { $last = $added; $last.Add("+$($line.Substring(1))") } else { $last = $removed; $last.Add($line) }
+        } elseif ($line.StartsWith('\')) {
+            if ($last.Count -gt 0) { $last[$last.Count - 1] += "`n$line" }
+        }
+        else {
+            & $flush
+            $last = $out
+            if ($line -match '^@@ -(\S+) \+(\S+) @@') { $out.Add($(if ($Invert) { "@@ -$($Matches[2]) +$($Matches[1]) @@" } else { "@@ -$($Matches[1]) +$($Matches[2]) @@" })) }
+            else { $out.Add($line) }
+        }
+    }
+    & $flush
+    $out -join "`n"
+}
+# The forge's file lists of the reverted commit and of the PR: the same files, each reversed, status and patch.
+$forgeIsReverse = {
+    param($CommitFile, $PrFile)
+    $mirror = @{ added = 'removed'; removed = 'added'; modified = 'modified' }
+    $own = @{}
+    foreach ($file in @($PrFile)) { $own["$($file.filename)"] = $file }
+    $reverted = @($CommitFile)
+    if ($reverted.Count -eq 0 -or $reverted.Count -ne $own.Count) { return $false }
+    foreach ($file in $reverted) {
+        $other = $own["$($file.filename)"]
+        $patch = if ($file.PSObject.Properties['patch']) { "$($file.patch)" } else { '' }
+        $otherPatch = if ($other -and $other.PSObject.Properties['patch']) { "$($other.patch)" } else { '' }
+        if (-not $other -or -not $patch -or -not $otherPatch -or $mirror["$($file.status)"] -ne "$($other.status)") { return $false }
+        if ((& $changeOf $patch $true) -cne (& $changeOf $otherPatch $false)) { return $false }
+    }
+    $true
+}
+# The patch-id of the diff `git diff <arguments>` in the working copy, '' where git has none.
+$patchIdOf = {
+    param([string[]] $DiffArgument)
+    $encoding = $OutputEncoding
+    $global:OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    try {
+        $id = & git -C $workingCopy -c core.quotepath=off diff --no-ext-diff --no-renames --binary @DiffArgument 2>$null |
+            & git -C $workingCopy patch-id --verbatim 2>$null
+    } catch { $id = '' } finally { $global:OutputEncoding = $encoding }
+    $global:LASTEXITCODE = 0
+    "$id".Split(' ')[0]
+}
+# $null for a PR whose title does not start with `revert: `; else Why (empty for a pure revert), Sha and Number.
+$pureRevert = & {
+    if ("$Title" -cnotmatch '^revert: ') { return $null }
+    $found = [pscustomobject]@{ Why = ''; Sha = ''; Number = '' }
+    $fail = { param([string] $Why) $found.Why = $Why; $found }
+    if ($author.ToLowerInvariant() -notin 'ww3-claude-bot', 'ww3-claude') { return & $fail "(b) the author $author is not ww3-claude-bot or ww3-claude" }
+    $count = if ($commit) { @(& $commit).Count } elseif ($baseHead) {
+        $asked = & $git @('rev-list', '--count', "$baseHead..$head")
+        if ($asked.Ok) { [int]"$($asked.Line[0])" } else { -1 }
+    } else { -1 }
+    if ($count -ne 1) { return & $fail $(if ($count -lt 0) { '(c) the commits of the PR are not known' } else { "(c) the PR has $count commits, not one" }) }
+    $line = [regex]::Match($body, '(?im)^[ \t]*Reverts:[ \t]*([\w.-]+/[\w.-]+)#(\d+)[ \t]+([0-9a-f]{40})[ \t]*$')
+    if (-not $line.Success) { return & $fail "(d) the body carries no line 'Reverts: <owner/repo>#<n> <sha>' with the full 40-character sha" }
+    $found.Sha = $line.Groups[3].Value
+    $found.Number = $line.Groups[2].Value
+    $sha = $found.Sha
+    if (-not $baseHead -or -not (& $hasCommit $sha) -or -not (& $hasCommit $baseHead)) { return & $fail "(e) the first-parent line of the base is not known: the working copy lacks $(& $short $sha) or the base head" }
+    if ((& $git @('rev-list', '--first-parent', $baseHead)).Line -notcontains $sha) { return & $fail "(e) $(& $short $sha) is not on the first-parent line of the base" }
+    $notReverse = "(f) the diff of the PR is not the reverse of the diff of $(& $short $sha)"
+    if ((& $hasCommit $head) -and (& $hasCommit $baseHead)) {
+        $mergeBase = @((& $git @('merge-base', $baseHead, $head)).Line)[0]
+        $reverse = & $patchIdOf @($sha, "$sha^1")
+        if ($mergeBase -and $reverse -and $reverse -eq (& $patchIdOf @($mergeBase, $head))) { return $found }
+        return & $fail $notReverse
+    }
+    # The working copy lacks the head: the file lists and patches of the forge, or -ForgePatchesPath offline.
+    $patches = if ($online) {
+        [pscustomobject]@{
+            commit = @(@(& $restItems -Endpoint "repos/$Repo/commits/$sha")[0] | ForEach-Object { if ($_.PSObject.Properties['files']) { $_.files } })
+            pr     = @(& $restItems -Endpoint "repos/$Repo/pulls/$Pr/files?per_page=100")
+        }
+    } elseif ($ForgePatchesPath) { & $readJson $ForgePatchesPath } else { $null }
+    # A file of patches without the keys it needs reads as not proven.
+    $proven = try { $patches -and (& $forgeIsReverse $patches.commit $patches.pr) } catch { $false }
+    if ($proven) { return $found }
+    & $fail $notReverse
 }
 
 # 5. a review verdict
@@ -1058,6 +1163,8 @@ foreach ($line in $verdictLine) {
     if ($line.ByAuthor) { $sameAccountBy.Add($line.User) }
     if (-not $verdictAt -or (& $namesHead $line.Sha)) { $verdictAt = $line.Sha; $verdictAtBy = $line.User }
 }
+# A revert title that fails a condition says which one, besides what the missing review says.
+$revertNote = if ($null -ne $pureRevert -and $pureRevert.Why) { "; not a pure revert: $($pureRevert.Why)" } else { '' }
 if ($changesBy.Count -gt 0) {
     # Whatever a verdict line says: the latest state of another account stands until whoever merges dismisses it
     # (.claude/skills/controller-mode/SKILL.md, step 5). Where a verdict that holds for the head was written after it,
@@ -1082,10 +1189,12 @@ if ($changesBy.Count -gt 0) {
             "gh api -X PUT $target/reviews/$crId/dismissals -f message='<why, with the link to the replacing review>'"
         })
     $dismissNote = if ($dismissible.Count -gt 0) { "; $($dismissible -join '; ')" } else { '' }
-    & $add 'review-verdict' $false ("CHANGES_REQUESTED stands from $($changesBy -join ', '); a verdict line or an approve of another account does not withdraw it" +
+    & $add 'review-verdict' $false ("CHANGES_REQUESTED stands from $($changesBy -join ', '); a verdict line or an approve of another account does not withdraw it$revertNote" +
         "; whoever merges dismisses a stale one (.claude/skills/controller-mode/SKILL.md, step 5)$dismissNote")
 } elseif ($reviewExempt) {
     & $add 'review-verdict' $true 'doc-only PR (only docs/** and root *.md other than AGENTS.md / CLAUDE.md): no review verdict required (scripts/common/test-merge-ready.ps1)'
+} elseif ($null -ne $pureRevert -and $pureRevert.Why -eq '') {
+    & $add 'review-verdict' $true "pure revert of $(& $short $pureRevert.Sha) (#$($pureRevert.Number)), no review needed"
 } elseif ($holds.Count -gt 0) {
     $extra = if ($staleNote.Count -gt 0) { "; $($staleNote -join '; ')" } else { '' }
     & $add 'review-verdict' $true "APPROVED by $($holds -join ', ') (not the author $author)$extra"
@@ -1094,13 +1203,13 @@ if ($changesBy.Count -gt 0) {
     $ledgerNote = if (& $namesHead $verdictAt) { '' } else { ", and $(& $heldBy $verdictAt $verdictAtBy)" }
     & $add 'review-verdict' $true "verdict line 'Review-Verdict: approve $(& $short $verdictAt)' by $(($verdictBy | Select-Object -Unique) -join ', ')$ledgerNote$sameAccountNote"
 } elseif ($staleNote.Count -gt 0) {
-    & $add 'review-verdict' $false "$($staleNote -join '; '); only review ledger commits or a pure catch-up of the base may follow an approve, or commits under docs/tasks or docs/decisions, or suggestions of its review applied verbatim"
+    & $add 'review-verdict' $false "$($staleNote -join '; ')$revertNote; only review ledger commits or a pure catch-up of the base may follow an approve, or commits under docs/tasks or docs/decisions, or suggestions of its review applied verbatim"
 } else {
     # A verdict line on an older commit that does not hold says why, as a stale approve does.
     $staleLine = @($verdictLine | Where-Object { -not (& $namesHead $_.Sha) } | ForEach-Object { "the verdict line on $(& $short $_.Sha): $(& $whyNot $_.User $_.Sha)" } |
             Select-Object -Unique)
     $lineNote = if ($staleLine.Count -gt 0) { "; $($staleLine -join '; ')" } else { '' }
-    & $add 'review-verdict' $false "no APPROVED review by an account other than the author ($author) and no 'Review-Verdict: approve $(& $short $head)' line (-SameAccount counts the author's own review verdict)$lineNote"
+    & $add 'review-verdict' $false "no APPROVED review by an account other than the author ($author) and no 'Review-Verdict: approve $(& $short $head)' line (-SameAccount counts the author's own review verdict)$lineNote$revertNote"
 }
 
 # Form and size of the PR (.claude/skills/controller-mode/SKILL.md, section "Schritt 5: Merge"):
@@ -1111,6 +1220,7 @@ if ($online) {
     $formScript = if ($FormScript) { $FormScript } else { Join-Path $PSScriptRoot 'test-pr-form.ps1' }
     $formArgument = @{ Repo = $Repo; Pr = $Pr; Root = $Root }
     if ($FormWaive) { $formArgument.Waive = $FormWaive }
+    if ($mergeStand) { $formArgument.MergeSha = $mergeStand; $formArgument.BaseSha = $baseHead }
     $formOutput = & $formScript @formArgument 2>&1 | Out-String
     $formExit = $LASTEXITCODE
     $global:LASTEXITCODE = 0

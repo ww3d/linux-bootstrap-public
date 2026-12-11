@@ -27,7 +27,6 @@ def sect($t): [$view | split("\n## ")[] | select(startswith($t + "\n"))] | first
   | sub("^[^\n]*\n"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") | if . == "" then "_none_" else . end;
 def quote: split("\n") | map("> " + .) | join("\n");
 def first_kind: .kind == "self-check" or .kind == "restore-incomplete" or .kind == "instruction" or .kind == "predecessor";
-def input_kind: .kind == "human" or .kind == "open-question" or .kind == "message";
 ($led[0] // {}) as $led
 | [$led[] | select(.state == "open" and (.own | not) and .old == null)] as $open
 # The old open inputs stand as one line with their number and age, not one by one (ww3d/playbook#750).
@@ -56,8 +55,8 @@ def input_kind: .kind == "human" or .kind == "open-question" or .kind == "messag
 | ($inbox[0] // null) as $ib
 | (if $ib == null then [] else [$ib.items | sort_by(.at) | reverse[] | "- \(.key) \(.at[0:16]) \(.text | cut(110))"] end) as $rcl
 | fit($rcl; 1400) as $i
-| (if $ib == null then [] else [$order[] | select(input_kind)] end) as $hidden
-| ([$order[] | select($ib == null or (input_kind | not))
+| (if $ib == null then [] else [$order[] | select(booked)] end) as $hidden
+| ([$order[] | select($ib == null or (booked | not))
     | "- \(.id) \(.key | sid) \(.kind // "-") \(.at // "-") \(.text | cut(140))"]) as $lines
 | fit($lines; 3000 - ($h4 | b) - 800 - $i.n) as $o
 | ((if $ib == null then ["Warning: rc open not available (\($why)): the open inputs below are from the lists."]

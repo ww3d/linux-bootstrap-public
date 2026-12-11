@@ -85,7 +85,7 @@ cutlist_carry_jq='
     [$carry | keys[]]'
 
 # Write the list of a cut. olds: the side lists before it (the session's last one, the predecessor's), held: a JSON
-# file {key: carrier} of carried boxes a carrier of this cut holds (may be missing), unexamined: own sentences the
+# file {key: {ref, pair}} of carried boxes a carrier of this cut holds (may be missing), unexamined: own sentences the
 # reading gave no kind. Exit 2 when the list was not written; the reserved number stays empty then.
 cutlist_build() { # view, builder spec file, session, source, held file, unexamined, olds...
   local view="$1" spec="$2" s="$3" src="$4" held="$5" un="$6" side d; shift 6
@@ -187,9 +187,12 @@ cutlist_steps_jq="$ticks_state_jq"'
           + ({rule, core, at, kind, event, section, judged, answer, seat, dlv, old} | with_entries(select(.value != null)))]
     | .repaired = (($miss | length) + (.repaired // 0));
   # A carried box a carrier of this cut holds is closed by the tool, the carrier as its evidence and the pair how it
-  # was found there: by an id (its delivery number or short id) or by its whole text (state_match_held).
+  # was found there: by an id (its delivery number or short id) or by its whole text (state_match_held). An input rc
+  # books (a delivery or a sentence: message, human, open-question) closes only by an id: a sentence the carrier
+  # repeats is no proof it was worked off (ww3d/playbook#734).
   def close_held($h; $now):
     .journal += [.boxes[] | select($h[.key] != null and (.hops // 0) > 0) | $h[.key] as $v
+        | select((booked | not) or ($v | objects | .pair) == "id")
         | (if ($v | type) == "object" then $v.ref else $v end) as $r
         | {box: .id, how: "done", ref: $r, by: "tool", at: $now, text: "am Traeger \($r) gefunden",
            evidence: ({ok: true, kind: "carrier", ref: $r, at: $now} + if ($v | type) == "object" then {pair: $v.pair} else {} end)}]

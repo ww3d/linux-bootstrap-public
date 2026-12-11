@@ -1,7 +1,7 @@
 ---
 trigger: pr
 read-before: opening or maintaining a pull request
-budgetTokens: 4550
+budgetTokens: 4950
 ---
 
 Read before: opening or maintaining a pull request
@@ -28,6 +28,7 @@ holds, and the dev asks (§ "Questions and Follow-Up") whether the REQ is to be 
   (what changes for the maintainer and users, or „nichts fuer dich"), **Why:**, **Review focus:** (a real uncertainty,
   or „nichts Besonderes"). The author keeps it true at every push; `scripts/common/test-pr-form.ps1` reports a missing or empty
   line as a hint.
+- **A `feat`, a `fix` or a breaking change adds one changelog fragment:** a file `changelog/<UTC stamp>-<slug>.json` by `scripts/common/changelog-fragment.schema.json`, one sentence per language from the user's view; the PR writes no version number and does not edit `CHANGELOG.md` — the build sets the version, the roll-out marks the built commit with a tag, and the changelog of the package is rendered from the fragments. In a repo without the folder `changelog/` the repo's own rule holds until it switches.
 - Related work that belongs to the order (`.agents/rules/code.md` § "Work Standard") is a "Carried
   along" sub-list under **What**.
 - Evidence only for what the diff does not show — test runs, benchmarks, "not verified" — with a
@@ -82,16 +83,25 @@ author, on drafts too.
 
 - **Before every merge only the tests of the product the PR changes run, never the repo's whole
   test suite and never the tests of embedded foreign sources.** A repo with several products names
-  the command per product in its `**Full run:**` field; the time budget holds per product.
+  per product its name, its paths and its command in each of the four fields, in the form
+  `product <name> (paths <glob>, <glob>) -- ` followed by the command as a code span; a product without
+  paths takes every change; the time budget holds per product.
 - **Simple things get no extra machinery:** a text change, a doc, a small UI or config change gets
   no test rig, no measurement rig and no second review wave; the counter-wave of the Review-Mode is not covered
   by this.
-- **Before a merge the author runs the affected tests plus the guard classes at the merge head; the full run runs
-  nightly and before every build or release.** The operation starts the nightly full run, never a dev or review
-  session. A web dev's Windows run is the exception to "the author". Command,
-  platforms, guard classes and filtered run stand in the repo's `CLAUDE.md` § "Test Runs and Audit". Until the
+- **Before a merge the author runs the product's fixed filtered run at the merge head — the one command of the
+  field `**Filtered run:**` without a placeholder, guard classes included, at most 3:00 with its build; where the
+  field names none, the affected tests plus the guard classes. The full run runs nightly and before every build,
+  never before a merge.** The operation starts the nightly full run and the run before a build, never a dev or
+  review session. A web dev's Windows run is the exception to "the author". Filtered run, full run, build,
+  go-live, platforms and guard classes stand in the repo's `CLAUDE.md` § "Test Runs and Audit". Until the
   maintainer sets otherwise, `format` mode is only the link and terminology check: no format tool,
   no reformatting.
+- **A red full run takes the guilty merge back, by program:** the operation repeats a red full run once; red
+  twice, it reverts the one merge that run tested first after a green stand, as a revert PR the merge gate passes
+  as a pure revert (`scripts/common/test-merge-ready.ps1`), and the tracking issue goes back to `state:dev` with
+  the red tests named. Several untested merges, a commit without a PR, a revert, or a second red of the same PR
+  are never reverted by program: they go to the operation's ladder.
 - Every platform of the full run gets that run; one that could not run gets `Not run: <platform>, <reason>`
   under "How tested".
 - **A web session starts a run with `run_in_background`, does not rest and reads its log in foreground
@@ -104,9 +114,9 @@ author, on drafts too.
 - **A new head owes a new run line,** a commit of review ledger files only excepted. A generated file that conflicted
   while taking in `main` is proven by its generator's check at the head, which the author runs.
 - **A base that moved without conflict is the merger's work, not the dev's:** the merger merges the base head into the
-  PR head locally, runs the affected tests plus the guard classes once at that merge stand, writes that run line
-  (Head = the merge stand, Base = the base head) and hands the stand to `scripts/common/test-merge-ready.ps1` as
-  `-MergeSha`. The approve of the PR head stays valid and no dev catch-up is asked; only a conflict goes back to the
+  PR head locally, runs the fixed filtered run (without one: the affected tests plus the guard classes) once at
+  that merge stand, writes that run line (Head = the merge stand, Base = the base head) and hands the stand to
+  `scripts/common/test-merge-ready.ps1` as `-MergeSha`. The approve of the PR head stays valid and no dev catch-up is asked; only a conflict goes back to the
   dev, with a review of the delta. The merge stand is run as merged, never rebuilt or altered. A sync wave
   (`chore/playbook-sync`, only files of the sync set) never counts as a move of the base: the gate already reads those
   files in a consumer as no code (`scripts/common/test-merge-ready.ps1`, check 3).
@@ -232,7 +242,7 @@ fixed above or elsewhere, and § "Orders and Rank", holds before these points:
   § "Models"); a point only a foreign repo can fix (`.agents/rules/carrier.md`
   § "Carrier Requirement"); any change to the playbook; a new mechanism
   that blocks something; a sentence of the maintainer becoming a standing rule; a proposal under
-  `.agents/rules/code.md` § "Simplicity"; a held dispute or a blocked round 3 in mode `once`; the merge method of a large PR; a go-live without a `Go-live approval:` line. Under auto (`.agents/rules/controller.md` § "Modes") the controller decides these items itself, inside the named point and its intent: a change of product behaviour, scope by adding, naming, the merge method. Every other item of the list stays a question under auto.
+  `.agents/rules/code.md` § "Simplicity"; a held dispute or a halted review loop in mode `once` that the design round cannot settle; the merge method of a large PR; a go-live without a `Go-live approval:` line. Under auto (`.agents/rules/controller.md` § "Modes") the controller decides these items itself, inside the named point and its intent: a change of product behaviour, scope by adding, naming, the merge method. Every other item of the list stays a question under auto.
   In controller mode the session raising one asks its controller over the delivery tool; the controller puts
   it on the question channel with issue and seat — a repo-spanning one through the orchestrator — and sends the answer back word for word. A design round under `design=page` is the exception: it sends its question set once to its controller as a file; after the controller's check (duplicates, fact questions, a missing drawback, a repo-spanning point for the orchestrator) it puts the questions on the channel itself, under a seat of its own, and receives his answers directly; the controller gets the start of the questions and the hand-back. A fact question never goes to the maintainer: first repo and configuration,
   then the responsible controller.

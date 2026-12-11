@@ -15,7 +15,7 @@
 
     -Kind names the sort of run. `gated` (default) is the 3-minute run and takes
     the default limit of 170 s. Every other kind - nightly, e2e, integration,
-    full-before-merge - is exempt from 3:00, must name -LimitSec, and the kind
+    full-before-build - is exempt from 3:00, must name -LimitSec, and the kind
     stands in the end line.
 
     The script holds no per-test hang guard and reads no repo file: the test tool of
@@ -39,7 +39,7 @@
     a timeout puts `red: timeout <names>` before it.
 
 .PARAMETER Kind
-    gated (default), nightly, e2e, integration or full-before-merge.
+    gated (default), nightly, e2e, integration or full-before-build.
 
 .PARAMETER LimitSec
     The run limit in seconds. Default 170 for `gated`; mandatory for the other kinds.
@@ -73,7 +73,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $Kind = 'gated'; $LimitSec = $null; $LimitMs = $null; $GraceMs = 10000; $RepoRoot = (Get-Location).ProviderPath; $Plan = $false
-$kinds = 'gated', 'nightly', 'e2e', 'integration', 'full-before-merge'
+$kinds = 'gated', 'nightly', 'e2e', 'integration', 'full-before-build'
 $position = 0
 while ($position -lt $args.Count) {
     $name = [string]$args[$position]

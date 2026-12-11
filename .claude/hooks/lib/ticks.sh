@@ -63,6 +63,8 @@ ticks_state_jq='
       // (capture("^[^:]+:(?<u>[0-9a-fA-F]{8}-[0-9a-fA-F-]{27})$") | "\(.u):0") // .) end;
   # Own sentences carry no duty by hand (decision 13): the guard and the count leave them out.
   def own: (.kind // "") | test("^(promise|done|decision|revoke)$");
+  # An input rc books (a delivery or a sentence) closes only by its id, never by its text (ww3d/playbook#734).
+  def booked: (.kind // "") | test("^(human|open-question|message)$");
   # The short id of a key (ww3d/playbook#750): "in-" and 8 characters of Crockford Base32 from 40 bits of two
   # polynomial hashes over its normal form, forward and backward, so the old and the new form of a key give the same
   # id. No process per key; jq counts exactly up to 2^53, each step stays below 2^30.
@@ -530,12 +532,19 @@ ticks_close() { # view, box id, how, arguments...
         verdict="$(resolve_core_evidence "$1" "$after" "$now")"; rc=$?
         if [ "$rc" -eq 0 ]; then
           # Its id - delivery number or short id - in the evidence closes it as its core does
-          # (ww3d/playbook#750, q2129-12 a).
-          local ev_text pair=exact; ev_text="$(printf '%s' "$verdict" | jq -r .text)"
-          ticks_id_found "$ev_text" "$box" && pair=id
-          { [ "$pair" = id ] || ticks_core_found "$ev_text" "$core"; }; case $? in
+          # (ww3d/playbook#750, q2129-12 a); an input rc books closes by an id only, its snt_ or dlv_ key included.
+          local ev_text pair=exact found=0 k keys=""; ev_text="$(printf '%s' "$verdict" | jq -r .text)"
+          if ticks_id_found "$ev_text" "$box"; then pair=id
+          elif printf '%s' "$box" | jq -e "$ticks_state_jq booked" >/dev/null; then
+            found=3; keys="$(inbox_keys_of_box "$side" "$id" | tr '\n' ' ')"
+            for k in $keys; do
+              ticks_id_found "$ev_text" "$(jq -nc --arg k "$k" '{key: $k, dlv: $k}')" && { pair=id; found=0; break; }
+            done
+          else ticks_core_found "$ev_text" "$core"; found=$?; fi
+          case "$found" in
             0) verdict="$(printf '%s' "$verdict" | jq -c --arg p "$pair" 'del(.text) | .pair = $p')" ;;
             1) verdict="$(resolve_refuse "the core of $id is not in $(printf '%s' "$verdict" | jq -r .ref | tr -d '\r'): $core")"; rc=1 ;;
+            3) verdict="$(resolve_refuse "$id is an input: $(printf '%s' "$verdict" | jq -r .ref | tr -d '\r') must name its id (${keys:+${keys}or }$(printf '%s' "$box" | jq -r "$ticks_state_jq"' .key | sid' | tr -d '\r')), its text does not count")"; rc=1 ;;
             *) echo "the core of $id was not compared" >&2; return 2 ;;
           esac
         fi
@@ -715,6 +724,16 @@ ticks_guard_lines() { # view -> one line per open box on stdout
     || { printf '? side list not readable: %s\n' "$side"; }
   rm -f "$copy"
 }
+# The old and own open boxes of one view, "<old> <own>" (ww3d/playbook#853): the kinds the guard lines leave out.
+# shellcheck disable=SC2016 # jq text, not shell
+ticks_quiet_jq='with_state | [.boxes[] | select(.state == "open")] | "\([.[] | select(aged)] | length) \([.[] | select(aged | not) | select(own)] | length)"'
+ticks_quiet_counts() { # view
+  local side; side="$(ticks_side "$1")"
+  # An unreadable view or side list gives 0 0, as the guard lines then say only "?"; several JSON values add up.
+  [ -f "$side" ] && [ -r "$1" ] || { echo "0 0"; return 0; }
+  jq -r "$ticks_state_jq $ticks_quiet_jq" 2>/dev/null < "$side" | tr -d '\r' \
+    | awk 'NF == 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { a += $1; b += $2; n++ } END { if (n) print a, b; else print "0 0" }'
+}
 # The open boxes of one list (pb hook stop, the report after a cut): a number on stdout.
 ticks_guard_count() { # view
   ticks_guard_lines "$1" | grep -c . || true
@@ -739,7 +758,7 @@ ticks_other_holder() { # view -> exit 0 when the list belongs to another session
   [[ $e =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "$v" ] && [ -n "${!e:-}" ] && [ "${!e}" != "$v" ]
 }
 ticks_guard() {
-  local reg f view out b n warned="" counts="" proj line mini
+  local reg f view out b n q_old q_own warned="" counts="" proj line mini
   local -A seen=()
   reg="$(ticks_registry)"
   proj="$(ticks_canon "$(ticks_project)")"
@@ -760,8 +779,9 @@ ticks_guard() {
     out="$(ticks_guard_lines "$view")"
     if [ -z "$out" ]; then rm -f "$f"; continue; fi
     n="$(printf '%s\n' "$out" | grep -c .)"
+    read -r q_old q_own <<< "$(ticks_quiet_counts "$view")"
     counts="${counts:+$counts$'\n'}$view"$'\t'"$n"
-    warned="${warned:+$warned, }$n offene Punkte in ${view#"$proj"/}"
+    warned="${warned:+$warned, }$n offene Punkte in ${view#"$proj"/} (alt $q_old, eigene $q_own)"
   done
   # No open box: the next one warns again, whatever the count.
   [ -n "$warned" ] || { [ -z "${TICKS_WARNED:-}" ] || rm -f "$TICKS_WARNED"; }
@@ -769,8 +789,9 @@ ticks_guard() {
   [ -n "$warned$mini" ] || return 0
   # Once per turn: the second stop of a turn has had its word already.
   [ "${TICKS_STOP_ACTIVE:-}" != true ] || return 0
-  # Silent while every count equals the one of this session's last warning (TICKS_WARNED, one "<list>\t<n>" line per
-  # list; ww3d/playbook#734): it warns again once a count rises or falls, or a list comes or goes.
+  # Silent while every open count equals the one of this session's last warning (TICKS_WARNED, one "<list>\t<n>" line
+  # per list; ww3d/playbook#734): it warns again once an open count rises or falls, or a list comes or goes; old and own
+  # counts only ride along on the line (ww3d/playbook#853).
   if [ -n "$warned" ] && [ -n "${TICKS_WARNED:-}" ]; then
     if [ "$counts" = "$(tr -d '\r' 2>/dev/null < "$TICKS_WARNED")" ]; then warned=""
     else mkdir -p "${TICKS_WARNED%/*}" 2>/dev/null; printf '%s\n' "$counts" > "$TICKS_WARNED" 2>/dev/null || true; fi

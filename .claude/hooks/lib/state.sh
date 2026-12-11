@@ -745,7 +745,7 @@ state_settle_jq="$state_gh_write_jq"'
   numbered | .j
   | if .type == "assistant" then .message.content[]? | objects
       | select(.type == "tool_use" and (.name == "Bash" or .name == "PowerShell")) | (.input.command // "" | strings)
-      | scan("(?:^|[\\n;&|(])\\s*rc(?:\\.exe)?\\s+((?:answer|send|report)\\s[^\\n;&|]*)") | one(.[0])
+      | scan("(?:^|[\\n;&|(])\\s*(?:(?:env|time|sudo|nohup|command)\\s+|[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:(?:[^\\s;&|()\u0027\"=]*[\\\\/])?timeout\\s+(?:-\\S+\\s+(?:[A-Za-z0-9.]+\\s+)?)*[0-9.]+[smhd]?\\s+)?(?:\"[^\"\\n]*[\\\\/]|\u0027[^\u0027\\n]*[\\\\/]|[^\\s;&|()\u0027\"=]*[\\\\/]|[\"\u0027])?rc(?:\\.exe)?[\"\u0027]?\\s+((?:answer|send|report)\\s[^\\n;&|]*)") | one(.[0])
     elif .type == "user" then .message.content | arrays | .[] | objects | select(.type == "tool_result")
       | (.content | if type == "string" then . elif type == "array" then [.[] | select(.type? == "text") | .text] | join("\n") else "" end)
       | scan("(?:^|\\n)(?:: \u0027)?" + call + "\u0027?[ \\t\\r]*(?=\\n|$)") | .[0]
@@ -753,7 +753,7 @@ state_settle_jq="$state_gh_write_jq"'
       | select(($a[0] // "") | test("^(answer|send|report)$")) | one($a | join(" "))
     else empty end'
 state_settle_calls() { # transcript, work folder -> {answered: {msg_id: true}, sent: {"<to> <id>": true}} on stdout
-  { grep -n -F -e '"type":"tool_use"' -e 'exec:v' "$1" | grep -F -e 'rc ' -e 'rc.exe' -e 'exec:v'; } > "$2/settle.txt"
+  { grep -n -F -e '"type":"tool_use"' -e 'exec:v' "$1" | grep -F -e 'rc ' -e 'rc\t' -e 'rc.exe' -e 'exec:v'; } > "$2/settle.txt"
   [ "${PIPESTATUS[0]}" -le 1 ] || return 2
   jq -R -c "$state_settle_jq" < "$2/settle.txt" > "$2/settle.jsonl" || return 2
   jq -n -c 'reduce inputs as $c ({answered: {}, sent: {}};
