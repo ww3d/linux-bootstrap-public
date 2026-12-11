@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "49.3.1",
-  "playbookCommit": "3556abd3e18eb14d0c2bc32252dcbfa27df2e197",
+  "playbookVersion": "49.3.2",
+  "playbookCommit": "6c0293603aa00fa05ba8b7612447cadf6cb5db8c",
   "stacks": [
     "other"
   ],
@@ -279,7 +279,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "d31c038c432a66f0c1010fecb2cd72f5d62a628a",
+      "blob": "be29e2327d42d6bed8a4c3c8796ec1db104548f9",
       "kind": "mirror"
     },
     "scripts/common/changelog-fragment.schema.json": {
@@ -303,7 +303,7 @@
       "kind": "mirror"
     },
     "scripts/common/find-moved-fixes.ps1": {
-      "blob": "32400998d48e13fb9cf22bc778d6dfaa7373bb0e",
+      "blob": "b6b9bc2a62a6212575a5cd841c9e793eb7ea8537",
       "kind": "mirror"
     },
     "scripts/common/forbidden-terms.txt": {

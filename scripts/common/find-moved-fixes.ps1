@@ -35,7 +35,11 @@
     it commissions and defers nothing. A heading inside a code fence neither opens nor
     ends it. Every other section, Open points included, counts as before.
 
-    Lines are grouped into points: a list item, or a paragraph. A point that
+    Lines are grouped into points: a list item, or a paragraph. In a tracking
+    issue body only a point in the open-point form counts: an unticked box
+    (`- [ ]`) opens it, or it carries one of the three fixed forms below; the
+    glance block (`> [!NOTE]`), decision lines and prose are no carrier lines.
+    A point that
     is struck through (`~~`) or a ticked checkbox is a delivered one and is
     left out; a line inside a code fence is no point.
 
@@ -163,6 +167,10 @@ $foreignRepoPattern = '\*\*Foreign repo only:\*\*\s+[`<\[]?(?<repo>[\w-]+/[\w.-]
 # tracking issue commissions; a session name is no target.
 $ownPrPattern = '\*\*Own PR:\*\*\s+[`<\[]?[\w-]+/[\w.-]*[\w-]#\d+'
 $itemStartPattern = '^\s*(?:[-*+]|\d+[.)])\s'
+# The open-point form of a tracking issue body (carrier.md, section "Tracking Issue"): an unticked box
+# `- [ ]` opening the point, or a carrier line - one of the three fixed forms above, valid or not.
+$openBoxPattern = '^\s*(?:[-*+]|\d+[.)])\s+\[ \](?:\s|$)'
+$carrierLinePattern = '\*\*(?:No known fix|Foreign repo only|Own PR):\*\*'
 $fencePattern = '^\s*(```|~~~)'
 # After the list marker and an optional checkbox: a point that opens struck
 # through is a delivered one (backlog.md strikes, never deletes).
@@ -227,6 +235,25 @@ function Clear-HandBackLine {
     }
 }
 
+# Open-point form of the point at line $Start: its own unticked box, or the box of an item it is nested under.
+function Test-OpenPointForm {
+    param([string[]] $Lines, [int] $Start)
+    $i = $Start
+    while ($true) {
+        if ($Lines[$i] -match $openBoxPattern) { return $true }
+        $indent = $Lines[$i].Length - $Lines[$i].TrimStart().Length
+        if ($indent -eq 0 -or $Lines[$i] -notmatch $itemStartPattern) { return $false }
+        $parent = -1
+        for ($j = $i - 1; $j -ge 0; $j--) {
+            if ($Lines[$j] -match '^\s*$') { continue }
+            if ($Lines[$j] -match $headingPattern) { break }
+            if ($Lines[$j] -match $itemStartPattern -and ($Lines[$j].Length - $Lines[$j].TrimStart().Length) -lt $indent) { $parent = $j; break }
+        }
+        if ($parent -lt 0) { return $false }
+        $i = $parent
+    }
+}
+
 # A Markdown link or a source citation names a file without the point being about it.
 function Get-TextOutsideCitation {
     param([string] $Text)
@@ -260,7 +287,7 @@ $filesNamedIn = {
 # One carrier: $Lines is its whole text at the head, $IsNew the new lines in it,
 # $OriginOf (optional) who wrote each new line and when.
 $checkCarrier = {
-    param([string] $Carrier, [string[]] $Lines, [bool[]] $IsNew, [string[]] $OriginOf = @())
+    param([string] $Carrier, [string[]] $Lines, [bool[]] $IsNew, [string[]] $OriginOf = @(), [switch] $OpenFormOnly)
     $owner = & $pointsOf $Lines
     # Point start -> its line indices, in one pass: a lookup per point would
     # walk the whole carrier once per point, and a backlog runs to thousands
@@ -283,9 +310,12 @@ $checkCarrier = {
         $fresh = @($members | Where-Object { $IsNew[$_] })
         $newLines += $fresh.Count
         if ($Lines[$start] -match $deliveredPattern) { continue }
+        $pointText = (($members | ForEach-Object { $Lines[$_].Trim() }) -join ' ')
+        # A tracking issue also holds the glance block, decisions and prose: only a point in the open-point form counts.
+        if ($OpenFormOnly -and -not (Test-OpenPointForm $Lines $start) -and
+            ($Lines[$start] -match '^\s*>' -or $pointText -cnotmatch $carrierLinePattern)) { continue }
         $named = @($fresh | ForEach-Object { & $filesNamedIn $Lines[$_] } | Select-Object -Unique)
         if ($named.Count -eq 0) { continue }
-        $pointText = (($members | ForEach-Object { $Lines[$_].Trim() }) -join ' ')
         # The repository under check is no foreign one: naming it is a moved fix.
         $foreign = [regex]::Match($pointText, $foreignRepoPattern)
         $result = if ($foreign.Success -and $foreign.Groups['repo'].Value -ne $repoSlug) { 'foreign-repo-only' }
@@ -492,7 +522,7 @@ if ($null -ne $pull) {
                     "edited $(([datetime]$edit[0].editedAt).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) by $login"
                 } else { $openedBy }
             }
-            & $checkCarrier "#$number" $lines $isNew $originOf
+            & $checkCarrier "#$number" $lines $isNew $originOf -OpenFormOnly
         } catch {
             if (-not $Json) { Write-Warning "#$number not checked: $($_.Exception.Message)." }
             Add-Entry -Result 'unavailable' -Carrier "#$number" -Text "SOURCE UNAVAILABLE - not verified ($($_.Exception.Message))"
