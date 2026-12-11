@@ -236,6 +236,7 @@
     ./scripts/common/test-merge-ready.ps1 -BodyPath body.md -HeadSha 4f2a1c9 -ReviewsPath reviews.json
 #>
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ForgePatchesPath', Justification = 'Read inside the $patches expression of the pure-revert scriptblock, which the analyzer does not follow (ww3d/playbook#875).')]
 [CmdletBinding(DefaultParameterSetName = 'Online')]
 [OutputType([string])]
 param(

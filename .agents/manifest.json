@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "49.3.0",
-  "playbookCommit": "5013d768c62de431afcd7d63cc1f44e2b9bfca2b",
+  "playbookVersion": "49.3.1",
+  "playbookCommit": "3556abd3e18eb14d0c2bc32252dcbfa27df2e197",
   "stacks": [
     "other"
   ],
@@ -411,7 +411,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "9747ad852b86e4ee413c02134edec20ff2715eac",
+      "blob": "a478b92e5b59cf31c150a4cb396c91d78d4af228",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {
