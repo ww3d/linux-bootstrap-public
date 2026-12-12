@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "49.3.2",
-  "playbookCommit": "6c0293603aa00fa05ba8b7612447cadf6cb5db8c",
+  "playbookVersion": "49.4.0",
+  "playbookCommit": "18437172148451c70aa30384eb7d4e586001f7d6",
   "stacks": [
     "other"
   ],
@@ -27,7 +27,7 @@
       "kind": "mirror"
     },
     ".agents/rules/controller.md": {
-      "blob": "45df0555240d84de89440f31762b0a3f2f7b4399",
+      "blob": "65d55f1fcbad1cb0a67ca9bd4c0f9eecfa9e139d",
       "kind": "mirror"
     },
     ".agents/rules/docs.md": {
@@ -39,15 +39,15 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "92e7a8dff836a263e06fcb0a01ca656115cc6c21",
+      "blob": "259822f55e8be0224c8a64b6fccb32346e1376b6",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "4db8a0fcef20438b8aef0d26968ed31d86dbc04f",
+      "blob": "e9580fb874e10b868021610d3ffcae997e191dde",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
-      "blob": "535e480adc4c01782953fd01518b7b8049104c88",
+      "blob": "bd8da7f41039ff311001585b7eda70cb5bd48e48",
       "kind": "mirror"
     },
     ".agents/rules/session.md": {
@@ -79,15 +79,15 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "fd2a01863fdd3035fac5918c59666363544bfe23",
+      "blob": "15a279981720791464e46ab21ae96b3c1c65c3b6",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb": {
-      "blob": "49f0c0324b03f0eb913ca0644518d83a7e224a9c",
+      "blob": "8de95dd8c7f2a69192963edc16350d0ae38a240c",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb.exe": {
-      "blob": "e50977514d3d4fb8f7573b6ae68adda038da9430",
+      "blob": "9fa8e05be97ae33b5f9f2eee3c7660d20bad076c",
       "kind": "mirror"
     },
     ".claude/hooks/lib/compaction.sh": {
@@ -115,7 +115,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/grant-kill.sh": {
-      "blob": "40e14f00aeb4a74ca65271b517b2217bc854173d",
+      "blob": "ff6497661b689e5659d960e22ce89a9acde2d8d8",
       "kind": "mirror"
     },
     ".claude/hooks/lib/inbox-wake.sh": {
@@ -235,7 +235,7 @@
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/SKILL.md": {
-      "blob": "7b0a0ccda54f439bba53674bf5bcfd472433f59d",
+      "blob": "9c87f73ad09171d728de8dd14c895002c5a3f122",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/checks.md": {
@@ -251,7 +251,7 @@
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/review-modes.md": {
-      "blob": "1709ff54e556d333ac020f963710ff2aa292abda",
+      "blob": "86e3b9c0ed0bef93111350ca9ba663ccd405453e",
       "kind": "mirror"
     },
     ".claude/skills/state-audit/SKILL.md": {

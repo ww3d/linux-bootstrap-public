@@ -2,9 +2,9 @@
 name: pr-poll-review
 description: 'Reviewt einen GitHub Pull Request iterativ bis zum Approve (reviewer-Rolle). Triggert bei "review und wenn ok approve", "pr pollen", "check PR [ref]", "approve sobald die changes da sind", "rere". Nicht fuer einen einmaligen Review ohne Approve. Nur fuer GitHub-PRs.'
 metadata:
-  version: "15.0.0"
+  version: "15.1.0"
   source: ww3d/playbook
-  checksum: "sha256:402f130afe336075e219d59d16cb49e699bb232727fa33b2b5325289edec2451"
+  checksum: "sha256:1350b2685d87ae43f5d224a58a35eaa3dd5ee7a02feb5261c4e3631f7ae6b725"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.

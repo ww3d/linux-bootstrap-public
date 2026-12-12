@@ -1,7 +1,7 @@
 ---
 trigger: review
 read-before: posting a review
-budgetTokens: 1750
+budgetTokens: 1850
 ---
 
 Read before: posting a review
@@ -82,3 +82,7 @@ The dividing line is **who has to answer**, not importance.
   re-assesses (a question to the design round where the spec is unclear, otherwise to the maintainer, in controller
   mode via the controller) and notes the decision with its source on the tracking issue. Where the same bug class is a
   blocking finding in two rounds in a row (a circle), the review loop halts the same way.
+  **A catch-up after an approve is no round:** a look at a new head that only takes in the base — a merge or a
+  rebase, its conflict resolution and what the base forces on the PR, such as moving its changelog entry — reads only
+  what the catch-up changed in the PR; rounds count from the latest approve, so a look that blocks there gets one fix
+  look, and a second block halts.

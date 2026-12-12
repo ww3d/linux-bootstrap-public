@@ -92,4 +92,8 @@ Runde 1 voll, Runde 2 ein Blick. Blockiert der Blick wieder, gibt es keine dritt
 seinem Besitzer die blockierende Frage mit den offenen Punkten (`.agents/rules/pr.md` § "Session Traffic") und
 reviewt nicht weiter; der Besitzer bewertet neu und haelt die Entscheidung mit Quelle am Tracking Issue fest
 (`.agents/rules/review.md` § "Hand-Back and Owner Change"). Die Kreis-Regel dort bleibt.
+
+Ein Nachzug von main nach einem Approve ist keine Runde (`.agents/rules/review.md` § "Hand-Back and Owner Change"):
+der Blick darauf liest nur, was der Nachzug am PR aenderte — Merge oder Rebase, die Konfliktloesung, den Umzug des
+Changelog-Eintrags —, und nach jedem Approve zaehlen die Runden neu.
 ```

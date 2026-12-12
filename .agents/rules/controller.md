@@ -171,11 +171,11 @@ travels verbatim with the start until it does.
   in the tracking issue; its questions go to the controller. The controller starts the dev session
   and the review session with their start lines (`controller-mode`). Every mandatory step of the
   playbook and the skills stays; only the seats are cast differently.
-- After three fix rounds on one PR without an approve (mode `once`: once the look of round 2 blocks again), or once
-  the same bug class is a blocking finding in two rounds in a row (a circle), the review loop halts: the controller
-  re-assesses the approach (the finding's search, a design question or a new cut of the task) and steers, with the
-  decision noted on the tracking issue — a status alone, and carrying on, is not enough; no line and no message
-  continues a halted loop.
+- After three fix rounds on one PR since its latest approve, or since its start without one (mode `once`: once the
+  look of round 2 blocks again), or once the same bug class is a blocking finding in two rounds in a row (a circle),
+  the review loop halts: the controller re-assesses the approach (the finding's search, a design question or a new
+  cut of the task) and steers, with the decision noted on the tracking issue — a status alone, and carrying on, is
+  not enough; no line and no message continues a halted loop.
 - At `state:merge-ready` the tracking issue gets a short guide for the maintainer: what is new, why,
   where, and the commands to try it.
 

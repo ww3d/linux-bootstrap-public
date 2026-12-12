@@ -22,8 +22,19 @@
 #
 # Exit 0 granted or switched, 1 refused, 2 wrong call. GUARD_KILL_DIR and GUARD_KILL_NOW (Unix seconds) are the
 # tests' hooks: the folder and the clock.
+#
+# The work is done by `pb grant-kill` (ww3d/playbook#734, step 6e); TICKS_IMPL=bash runs the script below instead,
+# until the scripts are removed (step 7).
 
 # shellcheck disable=SC2016 # the jq filters name their $arguments
+if [ "${TICKS_IMPL:-}" != bash ]; then
+  # shellcheck source=SCRIPTDIR/pb-copy.sh
+  . "${BASH_SOURCE[0]%/*}/pb-copy.sh"
+  pb_copy_paths "${BASH_SOURCE[0]%/*}/../bin"
+  # Git Bash must hand the arguments over as written, never turned into Windows paths.
+  MSYS2_ARG_CONV_EXCL='*' exec "$pb_source" grant-kill "$@"
+fi
+
 set -euo pipefail
 
 usage() { printf 'grant-kill.sh: %s\n' "$1" >&2; exit 2; }

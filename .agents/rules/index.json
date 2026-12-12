@@ -52,13 +52,13 @@
       "trigger": "pr",
       "path": ".agents/rules/pr.md",
       "readBefore": "opening or maintaining a pull request",
-      "budgetTokens": 4950
+      "budgetTokens": 5000
     },
     {
       "trigger": "review",
       "path": ".agents/rules/review.md",
       "readBefore": "posting a review",
-      "budgetTokens": 1750
+      "budgetTokens": 1850
     },
     {
       "trigger": "session",

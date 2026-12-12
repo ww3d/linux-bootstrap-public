@@ -1,7 +1,7 @@
 ---
 trigger: pr
 read-before: opening or maintaining a pull request
-budgetTokens: 4950
+budgetTokens: 5000
 ---
 
 Read before: opening or maintaining a pull request
@@ -249,7 +249,8 @@ fixed above or elsewhere, and § "Orders and Rank", holds before these points:
 - Suggested changes from a review are applied, non-blocking ones included — after an approve
   verbatim or not at all, without a new round; an author declines one only where it contradicts
   `.agents/rules/code.md` § "Simplicity", in one sentence, and the controller decides. Any
-  other change after the approve is a normal round.
+  other change after the approve is a normal round; a catch-up of the base is none (`.agents/rules/review.md` §
+  "Hand-Back and Owner Change").
 - **A follow-up of the maintainer to a running PR** — content beyond its order at the cut — goes
   verbatim into the design's tracking issue (`## Order` and an open point) and becomes its own small
   PR after the running one's merge, unless the maintainer names the running PR; a correction because
