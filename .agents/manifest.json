@@ -1,11 +1,15 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "49.4.0",
-  "playbookCommit": "18437172148451c70aa30384eb7d4e586001f7d6",
+  "playbookVersion": "49.5.0",
+  "playbookCommit": "b0de2b7850a82919cbf5bb3f20d2de3e95831eda",
   "stacks": [
     "other"
   ],
   "files": {
+    ".agents/config/markers.json": {
+      "blob": "c8420ee51613f1a39123bf14842ee524d06807ad",
+      "kind": "mirror"
+    },
     ".agents/rules/agents.md": {
       "blob": "2d0837a21e5e45021410c4b63ad0fd634f1f64f2",
       "kind": "mirror"
@@ -27,7 +31,7 @@
       "kind": "mirror"
     },
     ".agents/rules/controller.md": {
-      "blob": "65d55f1fcbad1cb0a67ca9bd4c0f9eecfa9e139d",
+      "blob": "44f8cb452cd6af69dcb54625cad440d07cbfb413",
       "kind": "mirror"
     },
     ".agents/rules/docs.md": {
@@ -39,7 +43,7 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "259822f55e8be0224c8a64b6fccb32346e1376b6",
+      "blob": "d7152f1cb782ae9eb921ed53d017373eb12ddfda",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
@@ -47,7 +51,7 @@
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
-      "blob": "bd8da7f41039ff311001585b7eda70cb5bd48e48",
+      "blob": "2833439f0cb2843f5d7af35985fc06070b8df97e",
       "kind": "mirror"
     },
     ".agents/rules/session.md": {
@@ -79,15 +83,15 @@
       "kind": "mirror"
     },
     ".claude/hooks/bin/VERSION": {
-      "blob": "15a279981720791464e46ab21ae96b3c1c65c3b6",
+      "blob": "18091983f59ddde8105e566545a0d9e4a12a4f1c",
       "kind": "mirror"
     },
     ".claude/hooks/bin/linux-x64/pb": {
-      "blob": "8de95dd8c7f2a69192963edc16350d0ae38a240c",
+      "blob": "9c20774393f7fabf64959045afc9243aae150727",
       "kind": "mirror"
     },
     ".claude/hooks/bin/win-x64/pb.exe": {
-      "blob": "9fa8e05be97ae33b5f9f2eee3c7660d20bad076c",
+      "blob": "4ee0220e27537d1979382c3998fe91321a528b3e",
       "kind": "mirror"
     },
     ".claude/hooks/lib/compaction.sh": {
@@ -151,11 +155,11 @@
       "kind": "mirror"
     },
     ".claude/hooks/lib/stale.sh": {
-      "blob": "01b296a1c1ba8c5bac1344fde22396b1f0404123",
+      "blob": "477340d3ab849b29a383935603fc2883dcf3477a",
       "kind": "mirror"
     },
     ".claude/hooks/lib/state.sh": {
-      "blob": "9f37dd49751a6ca3ca56545a7e071058a9b41429",
+      "blob": "26f4d1557a78d8a2e924c76f56adaae66be6c493",
       "kind": "mirror"
     },
     ".claude/hooks/lib/stdin.sh": {
@@ -183,7 +187,7 @@
       "kind": "mirror"
     },
     ".claude/hooks/restore-compact-state.sh": {
-      "blob": "e48fe8b67f22d4779b755f99867d4cee93eac3d5",
+      "blob": "90d23d57e2c0b3428b20dbf39874513fa7e01884",
       "kind": "mirror"
     },
     ".claude/hooks/save-compact-state.sh": {
@@ -235,7 +239,7 @@
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/SKILL.md": {
-      "blob": "9c87f73ad09171d728de8dd14c895002c5a3f122",
+      "blob": "f000279e2ffc26964d4627f9188278c73bd2fa1f",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/checks.md": {
@@ -251,7 +255,7 @@
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/review-modes.md": {
-      "blob": "86e3b9c0ed0bef93111350ca9ba663ccd405453e",
+      "blob": "13b046a4106a9047ce47228c359f3e8c0b2e2cdc",
       "kind": "mirror"
     },
     ".claude/skills/state-audit/SKILL.md": {
@@ -279,7 +283,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "be29e2327d42d6bed8a4c3c8796ec1db104548f9",
+      "blob": "0478cdc97e3198128c9d0ecc261be7047d096683",
       "kind": "mirror"
     },
     "scripts/common/changelog-fragment.schema.json": {
@@ -287,7 +291,7 @@
       "kind": "mirror"
     },
     "scripts/common/check-terminology.ps1": {
-      "blob": "c82321afb74dc5c28465d3fe1303a5c3b77b6214",
+      "blob": "bc73ec8422cde3cb056cc5e09c8572d7c6b79e0a",
       "kind": "mirror"
     },
     "scripts/common/close-tracking-issue.ps1": {
@@ -303,7 +307,7 @@
       "kind": "mirror"
     },
     "scripts/common/find-moved-fixes.ps1": {
-      "blob": "b6b9bc2a62a6212575a5cd841c9e793eb7ea8537",
+      "blob": "61688670a8b2e1b8eeba0f9723fe33149226297b",
       "kind": "mirror"
     },
     "scripts/common/forbidden-terms.txt": {
@@ -411,7 +415,7 @@
       "kind": "mirror"
     },
     "scripts/common/test-merge-ready.ps1": {
-      "blob": "a478b92e5b59cf31c150a4cb396c91d78d4af228",
+      "blob": "be2361ea3797a7baca71b693f74a0e4d25253430",
       "kind": "mirror"
     },
     "scripts/common/test-plan-labels.ps1": {

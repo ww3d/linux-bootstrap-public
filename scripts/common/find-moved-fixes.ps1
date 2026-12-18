@@ -19,9 +19,7 @@
     * file - every line the PR adds to docs/roadmap.md or docs/backlog.md,
       taken from the PR's own diff.
     * tracking-issue - every line that is new in the body of a tracking issue
-      since the work on the PR began. The start is the earlier of the PR's
-      creation and the author date of its first commit: review waves run
-      before the PR is opened, and so does the deferral they cause. The body
+      after the PR opened (its created_at timestamp). The body
       as it stood then comes from the issue's edit history - which GitHub
       exposes over GraphQL only (userContentEdits). Where GraphQL is blocked
       (a web session, .agents/rules/pr.md section "Forge Tooling") that source is reported
@@ -119,8 +117,8 @@
     Origin. Carrier is the carrier path or `#N`; Line is 1-based in the file at
     the PR head, or in the issue body; File lists the PR files the point names.
     Origin, for a tracking-issue hit only, names the edit that wrote its new
-    lines (`edited <time> by <login>`) or the opening of an issue younger than
-    the work: the body keeps no author per line, so a point a parallel PR of
+    lines (`edited <time> by <login>`) or the opening of an issue created after
+    the PR opened: the body keeps no author per line, so a point a parallel PR of
     the same design added shows up as well, and Origin tells the two apart.
 
 .EXAMPLE
@@ -349,24 +347,15 @@ try {
     }
     $pull = @(& $restItems -Endpoint "repos/$repoSlug/pulls/$Pr")[0]
     $files = @(& $restItems -Endpoint "repos/$repoSlug/pulls/$Pr/files?per_page=100")
-    $commits = @(& $restItems -Endpoint "repos/$repoSlug/pulls/$Pr/commits?per_page=100")
 } catch {
-    # Without the PR, its file list AND its commits there is nothing to hold
-    # a line against and no start to count from - all three or none.
+    # The PR supplies the opening time and its file list supplies the targets.
     if (-not $Json) { Write-Warning "pull request not read: $($_.Exception.Message)." }
     Add-Entry -Result 'unavailable' -Carrier "PR #$Pr" -Text "SOURCE UNAVAILABLE - not verified ($($_.Exception.Message))"
     $pull = $null
 }
 
 if ($null -ne $pull) {
-    # Where the work began: review waves run before the PR is opened, and so
-    # does the deferral they cause. Author date, since a rebase moves only the
-    # committer date.
-    $startedAt = ([datetime]$pull.created_at).ToUniversalTime()
-    foreach ($commit in $commits) {
-        $authored = $commit.commit.author.date
-        if ($authored -and ([datetime]$authored).ToUniversalTime() -lt $startedAt) { $startedAt = ([datetime]$authored).ToUniversalTime() }
-    }
+    $prOpenedAt = ([datetime]$pull.created_at).ToUniversalTime()
 
     $targets = @($files | Where-Object { $_.status -ne 'removed' -and $_.filename -notmatch $carrierFilePattern } |
             ForEach-Object { [string]$_.filename })
@@ -469,7 +458,7 @@ if ($null -ne $pull) {
             # too. Naming the edit lets the reviewer tell the two apart.
             $later = @()
             $openedBy = ''
-            if (([datetime]$issue.created_at).ToUniversalTime() -gt $startedAt) {
+            if (([datetime]$issue.created_at).ToUniversalTime() -gt $prOpenedAt) {
                 $before = ''
                 $opener = if ($null -ne $issue.PSObject.Properties['user'] -and $issue.user) { "$($issue.user.login)" } else { 'unknown' }
                 $openedBy = "issue opened $(([datetime]$issue.created_at).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) by $opener"
@@ -491,11 +480,11 @@ if ($null -ne $pull) {
                     # Each edit's diff is the body AFTER that edit; the oldest
                     # one is the original body. A null diff is an edit whose
                     # text GitHub no longer serves.
-                    $state = @($edits | Where-Object { $null -ne $_.diff -and ([datetime]$_.editedAt).ToUniversalTime() -le $startedAt } |
+                    $state = @($edits | Where-Object { $null -ne $_.diff -and ([datetime]$_.editedAt).ToUniversalTime() -le $prOpenedAt } |
                             Sort-Object { ([datetime]$_.editedAt).ToUniversalTime() } | Select-Object -Last 1)
-                    if ($state.Count -eq 0) { throw 'the body as it stood when the work began is not in the edit history' }
+                    if ($state.Count -eq 0) { throw 'the body as it stood when the PR opened is not in the edit history' }
                     $before = "$($state[0].diff)"
-                    $later = @($edits | Where-Object { $null -ne $_.diff -and ([datetime]$_.editedAt).ToUniversalTime() -gt $startedAt } |
+                    $later = @($edits | Where-Object { $null -ne $_.diff -and ([datetime]$_.editedAt).ToUniversalTime() -gt $prOpenedAt } |
                             Sort-Object { ([datetime]$_.editedAt).ToUniversalTime() })
                 }
             }
@@ -511,8 +500,8 @@ if ($null -ne $pull) {
                 if ([int]$remaining[$lines[$i]] -gt 0) { $remaining[$lines[$i]]-- } else { $isNew[$i] = $true }
             }
             Clear-HandBackLine $lines $isNew
-            # A new line's origin: the first edit since the work began whose
-            # body carries it, else the opening of an issue younger than that.
+            # A new line's origin: the first edit after the PR opened whose
+            # body carries it, or the opening of an issue created after the PR.
             $originOf = [string[]]::new($lines.Count)
             for ($i = 0; $i -lt $lines.Count; $i++) {
                 if (-not $isNew[$i]) { continue }

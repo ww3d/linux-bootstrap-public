@@ -1,7 +1,7 @@
 ---
 trigger: review
 read-before: posting a review
-budgetTokens: 1850
+budgetTokens: 1950
 ---
 
 Read before: posting a review
@@ -77,12 +77,17 @@ The dividing line is **who has to answer**, not importance.
   message, carries it to its carrier and names the successor to the sender — the reviewer then
   writes to the successor; where an owner drops out without a successor, the questions go to the
   owner above, last to the maintainer.
-- **Round barrier:** in mode `once` the look of round 2 that blocks again halts the review loop — there is no round
-  3: the reviewer puts the open points to its owner as a blocking question and reviews no further; the owner
-  re-assesses (a question to the design round where the spec is unclear, otherwise to the maintainer, in controller
-  mode via the controller) and notes the decision with its source on the tracking issue. Where the same bug class is a
-  blocking finding in two rounds in a row (a circle), the review loop halts the same way.
+- **Round barrier:** in mode `once` a look of round 2 that blocks again with a clear list gets one fix and exactly
+  one more look, which posts its verdict at the PR. A look of round 2 that blocks without a clear list, and a block of
+  that one more look, halt the review loop — there is no further round: the reviewer puts the open points to its
+  owner as a blocking question and reviews no further; the owner re-assesses (a question to the design round where
+  the spec is unclear, otherwise to the maintainer, in controller mode via the controller) and notes the decision with
+  its source on the tracking issue. **A clear list:** every blocking point is an `issue: (blocking)` with its place,
+  bug class, search and sites; none is a `question: (blocking)`, a point held against the author's reply, or a point
+  that needs a decision outside the PR; the look says so in its own review, as first posted, with the line
+  `Review-Verdict: fix <sha>`. Outside mode `once`, where the same bug class is a blocking finding in two rounds in a
+  row (a circle), the review loop halts the same way.
   **A catch-up after an approve is no round:** a look at a new head that only takes in the base — a merge or a
   rebase, its conflict resolution and what the base forces on the PR, such as moving its changelog entry — reads only
-  what the catch-up changed in the PR; rounds count from the latest approve, so a look that blocks there gets one fix
-  look, and a second block halts.
+  what the catch-up changed in the PR; rounds count from the latest approve, and the round barrier counts them the same
+  way.

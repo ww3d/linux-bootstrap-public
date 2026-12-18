@@ -34,6 +34,7 @@
        -Root) - a file the playbook wave writes: .agents/rules/index.json,
        .agents/core-rules.json, .agents/session-kinds.json,
        .agents/state-labels.json, .agents/config/ticks.json,
+       .agents/config/markers.json,
        .agents/manifest.json, scripts/common/**, the generated
        .claude/settings.json, the ten hooks of the wave
        (Test-ManagedClaudePath) and .claude/hooks/tests/**; a consumer's own
@@ -622,7 +623,7 @@ $docOnly = '(?i)^docs/|^(?!(AGENTS|CLAUDE)\.md$)[^/]+\.md$'
 # from a consumer, and that deletion is a wave file there, no code.
 # .claude/settings.json the wave generates per consumer (New-ConsumerClaudeSetting, ww3d/playbook#400); a hand edit
 # there is overwritten by the next wave and reported as drift (Get-ConsumerDrift).
-$syncPath = '^(\.agents/(rules/index|core-rules|session-kinds|state-labels|manifest|config/ticks)\.json|scripts/common/.*|\.claude/settings\.json|' +
+$syncPath = '^(\.agents/(rules/index|core-rules|session-kinds|state-labels|manifest|config/(ticks|markers))\.json|scripts/common/.*|\.claude/settings\.json|' +
 '\.claude/hooks/bin/(SHA256SUMS|VERSION|\.gitattributes|\.gitignore|linux-x64/pb|win-x64/pb\.exe)|\.claude/hooks/(guard-kill|read-confirm|record-rule-read|require-receipt|require-rule-read|' +
 'save-compact-state|restore-compact-state|remind-before-compact|block-announce-end|guard-shared-tmp|require-live-state|session-state|place-pb-copy)\.sh|\.claude/hooks/(lib|tests)/.*)$'
 $consumerMark = '.agents/manifest.json'

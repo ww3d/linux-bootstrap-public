@@ -369,7 +369,7 @@ fi
 # The box of a restore that ran out of its budget: the first open one, which a save closes.
 incomplete_box() { # -> global rs_incomplete, empty where the restore is whole
   rs_incomplete=""
-  [ -z "$cut_short" ] || rs_incomplete="- [ ] Restore unvollstaendig (Frist $budget s): L$first-L$short_to nicht abgeglichen — jetzt \`bash .claude/hooks/session-state.sh save\`"
+  [ -z "$cut_short" ] || rs_incomplete="- [ ] Restore unvollstaendig (Due $budget s): L$first-L$short_to nicht abgeglichen — jetzt \`bash .claude/hooks/session-state.sh save\`"
 }
 incomplete_box
 state_restore_render "$work" | mask > "$work/restore.md" 2>/dev/null || rs_unwritten "the whole restore file"

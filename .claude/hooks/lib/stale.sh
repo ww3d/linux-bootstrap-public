@@ -9,6 +9,11 @@
 # shellcheck source=SCRIPTDIR/resolve.sh
 . "${BASH_SOURCE[0]%/*}/resolve.sh"
 
+# The marks of a waiting box come from the marker register .agents/config/markers.json (ww3d/playbook#892), the
+# entry "waiting-on": its new form and every old one; unreadable, the check says so and does not run.
+state_markers_file="${BASH_SOURCE[0]%/*}/../../../.agents/config/markers.json"
+state_wait_marks="$(jq -c '[.entries[] | select(.id == "waiting-on") | .new, .old[]] | select(length > 0)' "$state_markers_file" 2>/dev/null)" || state_wait_marks=""
+
 # The fixed patterns: words that say open, words that say done, words that say a question still waits; whole words
 # of the normal form. A reference "#N" belongs to the repo of its carrier, "Frage N" and "question N" are qN; the
 # number of a message in a thread ("Nachricht #2", "Nachfrage #10 und #11", "Verlauf #1", "message #3") is none.
@@ -17,7 +22,7 @@ state_stale_defs="$state_norm_jq"'
 def words: norm | " " + . + " ";
 def w_open: test(" (offen|wartet|laeuft|draft|open|waiting) ");
 def w_done: test(" (gemergt|geschlossen|erledigt|merged|closed|done) ");
-def w_q: test(" (offen|wartet|nach frage) ");
+def w_q: test(" (offen|wartet|waiting|nach frage) ");
 def refnorm($repo): gsub("\\b(?:[Nn]achricht(?:en)?|[Nn]achfragen?|[Vv]erlauf|[Mm]essages?|[Ff]ollow-ups?)\\s+#[0-9]+(?:\\s*(?:und|and|bis|to|/)\\s*#[0-9]+)*"; "")
   | (if $repo == "" then . else gsub("(?<a>^|[^A-Za-z0-9_/.#-])#(?<n>[0-9]+)"; "\(.a)\($repo)#\(.n)") end)
   | gsub("\\b(?:[Ff]rage|[Qq]uestion) (?<n>[0-9]+)\\b"; "q\(.n)");
@@ -25,7 +30,7 @@ def refs_of: [scan("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:issu
   | sub("^https://github\\.com/(?<r>[^/]+/[^/]+)/(?:issues|pull)/(?<n>[0-9]+)$"; "\(.r)#\(.n)")] | unique;
 # The carrier marks, plain text: an open box of a carrier names its references only behind one of them, up to the next
 # ";" or the sentence end; a number elsewhere in its text is an example (ww3d/playbook#750, decision 14).
-def carrier_marks: ["->", "Own PR:", "Foreign repo only:", "getragen in", "haengt an", "wartet auf", "nach Frage"];
+def carrier_marks: ["->", "Own PR:", "Foreign repo only:", "getragen in", "haengt an", "nach Frage"] + '"${state_wait_marks:-[]}"';
 def marked: (carrier_marks | map(gsub("(?<c>[.*+?^${}()|\\[\\]\\\\])"; "\\\(.c)") | if test("^[A-Za-z]") then "\\b" + . else . end)
     | join("|")) as $m
   | [scan("(?:" + $m + ").*?(?=;|[.!?](?:\\s|$)|$)"; "i")] | join(" ; ");
@@ -72,6 +77,7 @@ state_stale_lines() { # folder, pair file ('' for none), carriers...
 state_stale() { # lines file, folder
   local lines="$1" dir="$2" refs
   : > "$dir/stale.note"
+  [ -n "$state_wait_marks" ] || { echo 'stale check: not run (the marker register was not read)' > "$dir/stale.note"; return 0; }
   jq -c "$state_stale_defs"'(.repo // "") as $r | . + {cand: (if .box then .text | judged_box($r) else .text | judged($r) end)} | select(.cand | length > 0)' < "$lines" \
     > "$dir/stale.cand" 2>/dev/null || { echo 'stale check: not run (its lines were not read)' > "$dir/stale.note"; return 0; }
   [ -s "$dir/stale.cand" ] || return 0

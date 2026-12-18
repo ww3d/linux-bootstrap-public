@@ -88,10 +88,15 @@ Korrektur geaendert hat; kein Lesen ueber den Diff hinaus, keine Aufrufer-Suche.
 Code auffaellt, haelt nicht auf: es steht als `suggestion: (non-blocking) (pre-existing)` im Bericht, und der Autor
 traegt es als eigenen Punkt unter `## Open points` des Tracking Issues ein.
 
-Runde 1 voll, Runde 2 ein Blick. Blockiert der Blick wieder, gibt es keine dritte Runde: der Pruefer stellt
-seinem Besitzer die blockierende Frage mit den offenen Punkten (`.agents/rules/pr.md` § "Session Traffic") und
-reviewt nicht weiter; der Besitzer bewertet neu und haelt die Entscheidung mit Quelle am Tracking Issue fest
-(`.agents/rules/review.md` § "Hand-Back and Owner Change"). Die Kreis-Regel dort bleibt.
+Runde 1 voll, Runde 2 ein Blick. Blockiert der Blick mit klarer Liste — jeder blockierende Punkt ein
+`issue: (blocking)` mit Datei:Zeile, Fehlerart, Suche und Fundstellen; keine `question: (blocking)`, kein gegen den
+Einwand des Autors gehaltener Punkt, keiner, der eine Entscheidung ausserhalb des PRs braucht —, traegt sein Review
+schon beim Absenden die Zeile `Review-Verdict: fix <head-sha>`; dann folgen ein Fix und genau ein weiterer Blick wie
+in Runde 2, der sein Verdikt am PR postet. Blockiert der Blick ohne klare Liste oder blockiert der weitere Blick, gibt
+es keine weitere Runde: der Pruefer stellt seinem Besitzer die blockierende Frage mit den offenen Punkten
+(`.agents/rules/pr.md` § "Session Traffic") und reviewt nicht weiter; der Besitzer bewertet neu und haelt die
+Entscheidung mit Quelle am Tracking Issue fest (`.agents/rules/review.md` § "Hand-Back and Owner Change"). Die
+Kreis-Regel gilt in `once` nicht: die naechste Blockade haelt ohnehin.
 
 Ein Nachzug von main nach einem Approve ist keine Runde (`.agents/rules/review.md` § "Hand-Back and Owner Change"):
 der Blick darauf liest nur, was der Nachzug am PR aenderte — Merge oder Rebase, die Konfliktloesung, den Umzug des

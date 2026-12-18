@@ -34,7 +34,7 @@
       "trigger": "controller",
       "path": ".agents/rules/controller.md",
       "readBefore": "steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request",
-      "budgetTokens": 5300
+      "budgetTokens": 5320
     },
     {
       "trigger": "docs",
@@ -58,7 +58,7 @@
       "trigger": "review",
       "path": ".agents/rules/review.md",
       "readBefore": "posting a review",
-      "budgetTokens": 1850
+      "budgetTokens": 1950
     },
     {
       "trigger": "session",

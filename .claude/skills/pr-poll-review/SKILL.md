@@ -2,9 +2,9 @@
 name: pr-poll-review
 description: 'Reviewt einen GitHub Pull Request iterativ bis zum Approve (reviewer-Rolle). Triggert bei "review und wenn ok approve", "pr pollen", "check PR [ref]", "approve sobald die changes da sind", "rere". Nicht fuer einen einmaligen Review ohne Approve. Nur fuer GitHub-PRs.'
 metadata:
-  version: "15.1.0"
+  version: "15.2.0"
   source: ww3d/playbook
-  checksum: "sha256:1350b2685d87ae43f5d224a58a35eaa3dd5ee7a02feb5261c4e3631f7ae6b725"
+  checksum: "sha256:dd7607dbb75477c1ee47f9528db0f0fa394ce8dd5a209f92a0fdf9714e0f8cd7"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -87,7 +87,7 @@ Ab hier sperrt Form nie: das Skript aus Schritt 0 laeuft am neuen Head erneut; s
    Die Checks aus Phase 1 auf das neu Dazugekommene anwenden; bei `once` nur der Blick aus `reference/review-modes.md`.
 4.
    - Alle blockierenden adressiert, keine neuen → Phase 4.
-   - Rest- oder Neu-Punkte → sammeln → Freigabe-Gate (bei `once` ohne), Zeilen-Datei, Review-Head (Phase 1, Schritte 4-5) → posten → die in dieser Runde adressierten Threads sofort resolven (`resolve_thread` mit `threadId=PRRT_...`; mit `gh` die Mutation `resolveReviewThread`) → `reviewed_sha` aktualisieren, zurueck zu Phase 2. Bei `once` gibt es nach dem Blick kein Zurueck zu Phase 2: blockiert er wieder, gilt der Halt aus `reference/review-modes.md`.
+   - Rest- oder Neu-Punkte → sammeln → Freigabe-Gate (bei `once` ohne), Zeilen-Datei, Review-Head (Phase 1, Schritte 4-5) → posten → die in dieser Runde adressierten Threads sofort resolven (`resolve_thread` mit `threadId=PRRT_...`; mit `gh` die Mutation `resolveReviewThread`) → `reviewed_sha` aktualisieren, zurueck zu Phase 2. Bei `once` fuehrt nur ein Blick der Runde 2 mit klarer Liste und der Zeile `Review-Verdict: fix <head-sha>` einmal zurueck zu Phase 2; blockiert er ohne klare Liste oder blockiert der weitere Blick, gilt der Halt aus `reference/review-modes.md`.
 
 ## Phase 4: Resolve + Abschluss
 

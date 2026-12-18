@@ -1,7 +1,7 @@
 ---
 trigger: controller
 read-before: steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request
-budgetTokens: 5300
+budgetTokens: 5320
 ---
 
 Read before: steering sessions as controller or orchestrator, or commissioning, mediating or merging a pull request
@@ -172,10 +172,12 @@ travels verbatim with the start until it does.
   and the review session with their start lines (`controller-mode`). Every mandatory step of the
   playbook and the skills stays; only the seats are cast differently.
 - After three fix rounds on one PR since its latest approve, or since its start without one (mode `once`: once the
-  look of round 2 blocks again), or once the same bug class is a blocking finding in two rounds in a row (a circle),
-  the review loop halts: the controller re-assesses the approach (the finding's search, a design question or a new
-  cut of the task) and steers, with the decision noted on the tracking issue — a status alone, and carrying on, is
-  not enough; no line and no message continues a halted loop.
+  look of round 2 blocks again without a clear list, or the one more look after a clear list blocks;
+  `.agents/rules/review.md` § "Hand-Back and Owner Change"), or, outside mode `once`, once the same bug class is a
+  blocking finding in two rounds in a row (a circle), the review loop halts: the controller re-assesses the approach
+  (the finding's search, a design question or a new cut of the task) and steers, with the decision noted
+  on the tracking issue — a status alone, and carrying on, is not enough; no line and no message continues a halted
+  loop.
 - At `state:merge-ready` the tracking issue gets a short guide for the maintainer: what is new, why,
   where, and the commands to try it.
 

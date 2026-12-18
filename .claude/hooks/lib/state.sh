@@ -323,6 +323,8 @@ def stop_feedback($c): .isMeta == true and ($c | startswith("Stop hook feedback:
 def is_message($c): (.isCompactSummary != true) and (stop_feedback($c) | not) and ($c | test("^This session is being continued") | not) and (.origin.kind == "peer" or ($c | test("^\\[rc · from |\\[rc-delivery: |^<cross-session-message|^Another Claude session sent a message")));
 def human_text($c): (.isMeta != true) and ($c | length > 0)
   and ($c | test("^\\s*<local-command-|^\\s*<command-message>|^\\s*<task-notification>|^\\s*<system-reminder>|^Caveat:|^This session is being continued") | not)
+  # The line Claude Code writes when the human presses Esc is a machine line, no sentence (ww3d/playbook#833).
+  and ($c | test("^\\s*\\[Request interrupted by user( for tool use)?\\]\\s*$") | not)
   and (.isCompactSummary != true);
 # The answer to the last input stays in .ans until the next input or the end: written into .out at every text, the
 # growing list would be copied each time. Unexamined sentences after line $ARGS.named.from count apart (unexaminedNew).
@@ -1094,7 +1096,7 @@ state_restore_jq='def iso: if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{4}Z$") the
         ($x | capture("^stale: (?<l>.*) — (?<r>[^ ]+) ist [^ ]+ [(]Stand [^)]*[)]$")) as $c
         | {rule: "stale", core: $c.l, judged: $c.r, carriers: $cs, kind: "stale"}
       elif ($x | test("^stale: ")) then {rule: "core", core: ($x | sub("^stale: "; "")), kind: "stale"}
-      elif ($x | test("^Restore unvollstaendig [(]Frist ")) then {key: "\($S):restore-incomplete", rule: "core", core: $x, kind: "restore-incomplete"} + (if $ev != "" then {event: $ev} else {} end)
+      elif ($x | test("^Restore unvollstaendig [(](?:Due|Frist) ")) then {key: "\($S):restore-incomplete", rule: "core", core: $x, kind: "restore-incomplete"} + (if $ev != "" then {event: $ev} else {} end)
       elif ($x | test("^compaction instruction did not arrive ")) then {key: "\($S):instruction", rule: "core", core: $x, kind: "instruction"} + (if $ev != "" then {event: $ev} else {} end)
       else {rule: "core", core: $x, kind: "other"} end;
   split("\n") | map(sub("\r$"; "")) as $ls

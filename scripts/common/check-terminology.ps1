@@ -479,6 +479,7 @@ $isMirrored = {
         '.agents/session-kinds.json' { return $true }
         '.agents/state-labels.json' { return $true }
         '.agents/config/ticks.json' { return $true }
+        '.agents/config/markers.json' { return $true }
         '.claude/hooks/tests/*' { return $true }
         '.claude/commands/read-check.md' { return $true }
         '.claude/skills/playbook-onboard/*' { return $false }
