@@ -43,16 +43,13 @@ PR consciously leaves open has one before the PR gets a positive closing verdict
   2. **No fix known** — after documented research: `**No known fix:** <reason with sources>`.
   3. **A decision of the maintainer** (`.agents/rules/pr.md` § "Controller Mode") — a question, not
      a line.
-- **Valid carriers, listed only here:** the design's open tracking issue; a line in `roadmap.md`, or
-  in `backlog.md` for what is not buildable and for the doc catch-up; for a foreign-only point an
-  open issue in that repo.
+- **One valid carrier, listed only here:** an open box in the body of an open issue — the design's tracking issue or an issue of its own; for a foreign-only point an issue in that repo. A file in the repo never carries an open point.
 - **No carrier:** the PR body, a review or issue comment, a chat, a decision log, the task spec file,
   a `[planned]` / `[partial]` marker, a hook's state file, a handover or plan file in a scratchpad.
   An obligation that stands only there gets a carrier line in addition.
 - **A carrier line names the state of the mechanism, not only of its guard.**
 - **A gap in a file the PR creates or changes, with a known fix, is fixed in the PR;** written into a
   carrier instead, it is a moved fix. For a file of the PR only the three line forms above are valid.
-- **A point handed to a future slice counts once it stands at that slice's tracking issue or
-  `roadmap.md` line;** without a destination it goes to `backlog.md`.
+- **A point handed to a future slice counts once it stands as a box at that slice's issue;** without a slice it becomes an issue of its own, proposed for `plan/later`.
 - **No marker without a number:** a `TODO`, `HACK` or `FIXME` in source-of-truth prose references an
   open carrier.

@@ -2,9 +2,9 @@
 name: controller-mode
 description: 'Steuernde Session fuer ein Repo: /controller-mode [repo] [design=wert] [review=wert]. Startet Design-, Dev- und Review-Sessions per Skill-Zeile, prueft sie am PR und merged nach dem Merge-Gate. Triggert bei "/controller-mode", "controller mode", "controller-modus". Nur fuer GitHub-Repos.'
 metadata:
-  version: "6.0.0"
+  version: "7.0.0"
   source: ww3d/playbook
-  checksum: "sha256:4b633315d9a743bcab36e0b6f288801ad885a082fe9e7041cc9d5203776bedfe"
+  checksum: "sha256:3f937eb6a29a17155fe9979166a152a1e228344a2a97c438c082a3aacefc9f58"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -123,9 +123,8 @@ der Wecker ist nur Rueckfall.
 
 ### Planung
 
-- **Roadmap (`roadmap.md`) and issues are the only planning source** — what is planned, in which
-  order, stands there and nowhere else; a plan in a decision log, a PR body or a chat is carried
-  there or does not exist.
+- **Issues are the only planning source; a roadmap is a view made from them** — what is planned, in which order, stands there and nowhere else; a plan in a decision log, a PR body or a chat is carried there or does not exist.
+- **Only what is released starts:** a session starts on an issue only with its line `Approved: <date> <source>`, or on his word to start exactly that. Inside a released point design, dev and review run without a further question.
 - When an issue is due stands as exactly one label on it — `plan/now`, `plan/next` or `plan/later` —
   and its order inside `plan/now` and `plan/next` as a rank line in its body; both at the issue and
   nowhere else.

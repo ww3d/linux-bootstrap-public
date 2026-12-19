@@ -41,8 +41,7 @@ Vor den Bloecken: der Auftrag des Maintainers woertlich.
      REQ-Bereich, oder begruendet die Ausnahme im Decision-Log und mit der Zeile `Size exception:
      <Grund>` unter `## Design` des Tracking Issues.
    - **Doku-Nachzug wird einzeln aufgezaehlt.** Verlangt die Spec, die Doku nachzuziehen, nennt sie
-     jede Wahrheitsquelle **namentlich und je als eigenes `REQ-NN`** — `architecture.md`,
-     `roadmap.md`, `backlog.md`, die betroffenen Nutzer-Docs.
+     jede Wahrheitsquelle **namentlich und je als eigenes `REQ-NN`** — `architecture.md` und die betroffenen Nutzer-Docs.
 4. **Gates** — Akzeptanz als ausfuehrbare Commands und pruefbare Kriterien, passend zu den Laeufen
    aus `CLAUDE.md` (`.agents/rules/pr.md` § "Test Runs").
 

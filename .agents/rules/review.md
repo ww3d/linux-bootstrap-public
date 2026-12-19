@@ -66,9 +66,9 @@ The dividing line is **who has to answer**, not importance.
   conclusion know what the project already has, has decided or plans, read as
   `.agents/rules/audit.md` § "Design Round" lists it? A conclusion that misses it is an
   `issue: (blocking)`.
-- **The author does not scope the review** — no backlog line or other means defines what the
+- **The author does not scope the review** — no carrier box or other means defines what the
   reviewer skips.
-- **An `**Own PR:**` line and a carrier line:** the reviewer checks that the target of an `**Own PR:** <owner/repo#N>` line exists and is open, and files a carrier line only where the PR touches none of the carrier files.
+- **An `**Own PR:**` line and a carrier line:** the reviewer checks that the target of an `**Own PR:** <owner/repo#N>` line exists and is open, and files a carrier box only where the PR touches none of the carrier issues.
 
 ## Hand-Back and Owner Change
 

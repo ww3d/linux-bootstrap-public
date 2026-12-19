@@ -28,7 +28,7 @@
       "trigger": "code",
       "path": ".agents/rules/code.md",
       "readBefore": "writing code",
-      "budgetTokens": 2740
+      "budgetTokens": 2760
     },
     {
       "trigger": "controller",

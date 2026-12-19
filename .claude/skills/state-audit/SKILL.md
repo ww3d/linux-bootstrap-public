@@ -2,9 +2,9 @@
 name: state-audit
 description: 'Faehrt vor jedem neuen Design den Schnell-Check und, wenn faellig, den vollen State Audit nach `.agents/rules/audit.md` § "State Audit" — das Gate aus `ccweb-prompt` Schritt 0. Setzt Checkout, Build, Test und `git grep` voraus. Triggert bei "state audit", "ist-stand pruefen", "audit vor der scheibe", "soll-ist abgleich".'
 metadata:
-  version: "5.4.0"
+  version: "6.0.0"
   source: ww3d/playbook
-  checksum: "sha256:7f81851c6313368231e2d2b1b6ddabc8cdc82e7634eef0eedb066123626f021a"
+  checksum: "sha256:c48b3265921747d057b7a9b39f59d093aca057c9724efadfb3e259498579ab1f"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -28,7 +28,7 @@ Check"):
   ob der volle Audit faellig ist, je Bedingung mit Zahl; die erste Zeile nennt das gezaehlte Repo.
   `<owner/name>` ist in allen fuenf Skripten das Produkt-Repo der Runde (`ccweb-prompt` Schritt 0).
 - Skript fahren: `pwsh scripts/common/get-audit-worklist.ps1 -Path <Checkout des Produkt-Repos> -Repo <owner/name>` — Zahl der
-  Punkte je Quelle und die `aged:`-Zeilen des Backlogs.
+  Punkte je Quelle.
 - Skript fahren: `pwsh scripts/common/sweep-carriers.ps1 -Repo <owner/name> -Since <Stempel des
   letzten Audits>` — der Stempel aus dem Dateinamen (`YYYY-MM-DDTHHMMZ`) oder ein Datum
   `YYYY-MM-DD`; das Skript meldet geschlossene Tracking Issues mit offenen Haken und Verweise auf
@@ -61,8 +61,7 @@ Ist eine Quelle leer, wird das im Bericht gesagt.
 
 Aus der Arbeitsliste kommen zusaetzlich vier Angaben, die spaetere Schritte lesen:
 
-- **Liste `backlog`** — jede offene `backlog.md`-Zeile mit ihrem Alter: Quelle der Alterung in
-  Schritt 3.
+- **Liste `backlog`** — nur bis zum Umzug der Listendateien des Repos (ww3d/playbook#890): jede offene Zeile in `roadmap.md` / `backlog.md` ist ein Punkt, der an ein Issue umzieht, kein Traeger.
 
 - **Spalte `Carrier` je Marker — Quelle fuer `.agents/rules/audit.md` § "State Audit", "Full Audit".**
 - **Liste `uncovered-carriers`** — offene Tracking Issues und Punkte, auf die kein Marker-Verweis
@@ -91,7 +90,7 @@ Hier wird der Bestand der Traeger geprueft:
   Issue mit Label `tracking`, das seit dem Stempel des vorigen Audits geschlossen wurde (ohne
   Vorgaenger-Audit alle geschlossenen), Body Zeile fuer Zeile: jede unabgehakte Checkbox ist ein
   Befund. Sie wird an einen offenen Traeger gehoben — Nachfolge-Tracking-Issue oder
-  `backlog.md`-Zeile — und der Fund im Bericht benannt. Skript fahren: `pwsh
+  eigenes Issue — und der Fund im Bericht benannt. Skript fahren: `pwsh
   scripts/common/sweep-carriers.ps1 -Repo <repo> -Since <Stempel des vorigen Audits>`. Ohne Skript:
   die geschlossenen `tracking`-Issues per REST (`gh api
   "repos/<repo>/issues?state=closed&labels=tracking"` bzw. `list_issues`) holen, nach Schliessdatum
@@ -103,8 +102,6 @@ Hier wird der Bestand der Traeger geprueft:
   ohne `-Pr`. Jedes `closable` ist ein Fund und steht mit seiner Nummer im Bericht; `SOURCE
   UNAVAILABLE` steht dort als nicht verifiziert. Ohne Skript: je offenem Issue mit Checkliste den
   Body am Head auf offene Haken lesen und per `git grep` nach `#N` pruefen, was noch darauf zeigt.
-- Die Quelle `backlog` der Arbeitsliste fuehrt jede offene Zeile mit `Note` `aged: …` (hochspuelen),
-  `ages: …` (liegt weiter) oder `exempt: …`.
 
 ## Schritt 3b: Eigene Abweichungen pruefen
 

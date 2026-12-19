@@ -2,9 +2,9 @@
 name: ccweb-prompt
 description: 'Design-Session: fuehrt die Design-Runde, schreibt Decision-Log, Zeilen-Datei und Spec-Datei, legt das Tracking Issue an und pusht alles auf einen Branch; die Spec ist der Auftrag, Startzeile /dev-task [repo]#[N]. Triggert bei "prompt fuer ccweb", "bau mir einen task", "prompt fuer issue #N", "prompt generieren", "task.md bauen", "design-runde". Nur fuer GitHub-Repos.'
 metadata:
-  version: "13.2.0"
+  version: "14.0.0"
   source: ww3d/playbook
-  checksum: "sha256:0d7202a82857122341fcf99c853a46d1417dfa547f6bdd8d0844a8093d95e9dd"
+  checksum: "sha256:fe742f4059ffe0f25cef14366a73afd8e50fda518e88a6b1289a073796960439"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -80,8 +80,7 @@ Audit nur, wenn er faellig ist — nach Skill `state-audit`.
   `.agents/rules/audit.md` § "Design Round".
 - **Architektur-Abgleich, wo eine Entscheidung einen Mechanismus anlegt, verlegt oder aendert.** Ihre
   Semantik — was er tut, was er darf, was er nie darf — wird gegen den Architektur-Abschnitt
-  gehalten, der ihn regelt, und dieser Abschnitt wird im Decision-Log genannt. "Eine Backlog-Zeile
-  dazu abarbeiten" ersetzt diese Frage nicht — sie prueft nicht, ob der neue Mechanismus dem
+  gehalten, der ihn regelt, und dieser Abschnitt wird im Decision-Log genannt. "Einen Kasten dazu abhaken" ersetzt diese Frage nicht — sie prueft nicht, ob der neue Mechanismus dem
   Abschnitt noch entspricht, sondern nur, ob irgendwas notiert wurde.
 - Ergebnis als Decision-Log plus Zeilen-Datei, festgeschrieben **bevor** die Spec entsteht. **Zuerst
   lesen und quittieren:** [`reference/decision-log.md`](reference/decision-log.md). Eine offene
@@ -129,11 +128,9 @@ setzt unter `## Open points` den Haken `- [ ] Visual acceptance live: <what>`.
 
 Am echten Repo lesen:
 
-- Laufende Scheibe lesen; Roadmap, Backlog und Architektur-Dokument nur on demand vor der Aussage,
-  die sie betrifft.
+- Laufende Scheibe lesen; das Architektur-Dokument nur on demand vor der Aussage, die es betrifft.
 - **Uebernahme-Check — was frueheren Scheiben hierher zugewiesen wurde:** vor dem Schnitt pruefen,
-  ob eine Vorgaenger-Scheibe dieser Scheibe Punkte zugewiesen hat. Quelle ist **das Issue dieser
-  Scheibe und ihre `roadmap.md`-/`backlog.md`-Zeile** — nicht der PR-Body des Vorgaengers. Jeder
+  ob eine Vorgaenger-Scheibe dieser Scheibe Punkte zugewiesen hat. Quelle ist **das Issue dieser Scheibe** — nicht der PR-Body des Vorgaengers. Jeder
   gefundene Punkt wird in der Spec entweder als Vorgabe gefuehrt oder ausdruecklich als bewusst
   nicht gebaut benannt.
 - **Quellen-Erreichbarkeits-Check:** Jede Quelle, die die Spec referenziert (Issues, Decision-Logs,

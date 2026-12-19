@@ -1,7 +1,7 @@
 ---
 trigger: code
 read-before: writing code
-budgetTokens: 2740
+budgetTokens: 2760
 ---
 
 Read before: writing code
@@ -53,7 +53,7 @@ or `permanent`.
 
 ## Work Standard
 
-- Grasp the full context before a design decision — docs, issues, PRs, backlogs, rejected approaches
+- Grasp the full context before a design decision — docs, issues, PRs, rejected approaches
   too — and reuse prior work; existing implementations are never rewritten from scratch unprompted.
 - Every finding or piece of work that belongs to the order is built in the same PR.
   `.agents/rules/carrier.md` § "Carrier Requirement" carries the same sentence and what else holds;
@@ -118,7 +118,7 @@ standard-library options first. A justified dependency is pinned at the current 
 verified from the registry. An outdated existing dependency is named with an update proposal — never
 bumped silently, never left unmentioned.
 
-1. **Latest stable is the default;** a deviation is named with a reason and a follow-up at the pin.
+1. **Latest stable is the default;** a deviation is named with a reason and the issue number of its follow-up at the pin.
 2. **Pre-release only on explicit request,** in every stack; once the stable ships, the pin is due.
 3. **A major jump is its own decision** — own commit, own test run, never bycatch of a sweep.
 4. **One platform line, one version** — differing patch levels of one product family in a repo are a

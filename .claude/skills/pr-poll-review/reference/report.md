@@ -20,10 +20,9 @@
 - **Beobachtungen** (nur wenn es welche gibt) — was gefiltert wurde plus jeder heute gruene
   Mechanismus mit erkennbarem kuenftigem Bruchrisiko: je ein Satz mit der Einschaetzung des
   Reviewers, ohne Abstimmung und ohne Widget-Eintrag.
-- **Verschobenes** (Pflicht-Tabelle, auch wenn leer) — jeder Punkt, den der PR-Body oder eine
-  waehrend des PRs neu geschriebene Traeger-Zeile (Body des Tracking Issues, `roadmap.md`,
-  `backlog.md`) als zurueckgestellt fuehrt, in drei Spalten: **Datei in diesem PR angefasst?** /
-  **Fix bekannt?** / **Frage-Nr.** Die ersten beiden am Diff belegt, nicht behauptet — die erste liefert `find-moved-fixes.ps1`, die zweite prueft `reference/checks.md` § "Backlog-Gegencheck".
+- **Verschobenes** (Pflicht-Tabelle, auch wenn leer) — jeder Punkt, den der PR-Body oder ein
+  waehrend des PRs neu geschriebener Kasten (Body eines Issues) als zurueckgestellt fuehrt, in drei Spalten: **Datei in diesem PR angefasst?** /
+  **Fix bekannt?** / **Frage-Nr.** Die ersten beiden am Diff belegt, nicht behauptet — die erste liefert `find-moved-fixes.ps1`, die zweite prueft `reference/checks.md` § "Traeger-Gegencheck".
   Ja/Ja geht als eigener `issue: (blocking)` in die Punkte-Liste ein. **Frage-Nr.** traegt die F-Nummer, unter der ein
   offener Entscheid dieses Punktes zur Abstimmung steht (`reference/checks.md` § "Beim Sammeln pro
   Punkt festlegen", Autor-Punkte). Steht in einer Zeile ein offener Entscheid ("wartet auf den

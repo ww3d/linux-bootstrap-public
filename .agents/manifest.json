@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "playbookVersion": "49.5.0",
-  "playbookCommit": "b0de2b7850a82919cbf5bb3f20d2de3e95831eda",
+  "playbookVersion": "50.0.0",
+  "playbookCommit": "726fb33b2d7fbf944833cd5ea2cb29ce861b722e",
   "stacks": [
     "other"
   ],
@@ -15,19 +15,19 @@
       "kind": "mirror"
     },
     ".agents/rules/audit.md": {
-      "blob": "bc3a7b194c4ac9fec8766c27c02ccebe9869991a",
+      "blob": "250f8da324723da1185a9ee7273c4760e98d98c2",
       "kind": "mirror"
     },
     ".agents/rules/carrier.md": {
-      "blob": "b6beb044509bd395b46836ee179c268e3b9a5654",
+      "blob": "7ff1a16e8a725e2ac91b872eca51955c15fc060a",
       "kind": "mirror"
     },
     ".agents/rules/chat.md": {
-      "blob": "3a96e980c4ae69ec0d6d176a94bf3ebf4d0fd871",
+      "blob": "65358ffab69e2a36d555ad9b3a02713bc9ecee89",
       "kind": "mirror"
     },
     ".agents/rules/code.md": {
-      "blob": "3969ee50cc0b6e948decd6e9b87554e8ca43a73b",
+      "blob": "a1381ee2a05a4b6eb495ac9bbe4fe7bb7122c165",
       "kind": "mirror"
     },
     ".agents/rules/controller.md": {
@@ -35,7 +35,7 @@
       "kind": "mirror"
     },
     ".agents/rules/docs.md": {
-      "blob": "52dd15f7ec2d5b9258279f31d797ac7d1a29dc98",
+      "blob": "828626f639f3ea50c03a3d52273923b3bb758492",
       "kind": "mirror"
     },
     ".agents/rules/evidence.md": {
@@ -43,15 +43,15 @@
       "kind": "mirror"
     },
     ".agents/rules/index.json": {
-      "blob": "d7152f1cb782ae9eb921ed53d017373eb12ddfda",
+      "blob": "4801e6fdffc32e1c73d1aa549841d4f8a66dd37c",
       "kind": "mirror"
     },
     ".agents/rules/pr.md": {
-      "blob": "e9580fb874e10b868021610d3ffcae997e191dde",
+      "blob": "7cdacf382676c24a580c3e9d14c533e97c2e1075",
       "kind": "mirror"
     },
     ".agents/rules/review.md": {
-      "blob": "2833439f0cb2843f5d7af35985fc06070b8df97e",
+      "blob": "25c0997d70a3ccc3a2c788cf1eea8b261aefdfb2",
       "kind": "mirror"
     },
     ".agents/rules/session.md": {
@@ -207,7 +207,7 @@
       "kind": "generated"
     },
     ".claude/skills/ccweb-prompt/SKILL.md": {
-      "blob": "785649245f613e3302a1738508910d286529aa41",
+      "blob": "5ee32002816a8400b348ee10d2dfe72e85fd1634",
       "kind": "mirror"
     },
     ".claude/skills/ccweb-prompt/reference/decision-log.md": {
@@ -219,7 +219,7 @@
       "kind": "mirror"
     },
     ".claude/skills/ccweb-prompt/reference/spec.md": {
-      "blob": "e7acac7ab01ca53a29a631c5051c5312eef4b333",
+      "blob": "5425f93724d75025066d80009217e4601526e88d",
       "kind": "mirror"
     },
     ".claude/skills/chat-handoff/SKILL.md": {
@@ -231,19 +231,19 @@
       "kind": "mirror"
     },
     ".claude/skills/controller-mode/SKILL.md": {
-      "blob": "6d8bb7e15f84165ef91b453cf6977c3884ca9b2b",
+      "blob": "663b2d05d25f328db2a06acfb49e3d95cb392529",
       "kind": "mirror"
     },
     ".claude/skills/dev-task/SKILL.md": {
-      "blob": "90cb9a323ec8f90ee08fdfdb47664179dc599c03",
+      "blob": "0c1ce3a43bde2ef913f115090863fb957e49ee04",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/SKILL.md": {
-      "blob": "f000279e2ffc26964d4627f9188278c73bd2fa1f",
+      "blob": "5761b84501b9bde598a717c917be84217d090410",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/checks.md": {
-      "blob": "fda2a631b65ae5dc5dcc534353ace3e7b0657d64",
+      "blob": "3e322e31610cb284ec8198584bd7039f769b97a2",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/gates.md": {
@@ -251,7 +251,7 @@
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/report.md": {
-      "blob": "8f591ec432716ab72809f2f9a2ba7e9a5e5a491c",
+      "blob": "edce6844592cbf4f4178a2336b3845eea252734d",
       "kind": "mirror"
     },
     ".claude/skills/pr-poll-review/reference/review-modes.md": {
@@ -259,7 +259,7 @@
       "kind": "mirror"
     },
     ".claude/skills/state-audit/SKILL.md": {
-      "blob": "461865200f1f54abc8d6c792eb980407982716b1",
+      "blob": "82e94f40177a4b0d2cb955733d0bc986198b4a5f",
       "kind": "mirror"
     },
     ".claude/skills/state-audit/reference/report.md": {
@@ -267,7 +267,7 @@
       "kind": "mirror"
     },
     "AGENTS.md": {
-      "blob": "7a4987ca3c723be4c79a95689db61da43fa7d483",
+      "blob": "e06361d6cb76a416652809d50beca041a5086da5",
       "kind": "mirror"
     },
     "docs/common/ci.md": {
@@ -283,7 +283,7 @@
       "kind": "mirror"
     },
     "scripts/common/README.md": {
-      "blob": "0478cdc97e3198128c9d0ecc261be7047d096683",
+      "blob": "9a2041954f277671c9051f33b10558a1787aaaba",
       "kind": "mirror"
     },
     "scripts/common/changelog-fragment.schema.json": {
@@ -323,7 +323,7 @@
       "kind": "mirror"
     },
     "scripts/common/get-audit-worklist.ps1": {
-      "blob": "6b663a902f8a4a23e20755f3a9f4febf905ec513",
+      "blob": "e01123109d4493a120724d5148c92d6b90c978b4",
       "kind": "mirror"
     },
     "scripts/common/get-carrier-formula.ps1": {
@@ -348,6 +348,10 @@
     },
     "scripts/common/get-ledger-file.ps1": {
       "blob": "2cc06c996fb55d8c6419b8152ac4048dc0062a10",
+      "kind": "mirror"
+    },
+    "scripts/common/get-list-points.ps1": {
+      "blob": "36a6fdb017c9eba78ef2513b64b07e43db95be59",
       "kind": "mirror"
     },
     "scripts/common/get-merge-stand.ps1": {

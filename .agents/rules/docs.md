@@ -11,8 +11,7 @@ Read before: touching a doc or a timestamped file
 Every doc change keeps the docs short, clear and factual — redundancy, filler and detours go, while
 knowledge and clarity stay; terse and unambiguous over exhaustive.
 
-**A PR pulls only the doc places its own diff would otherwise make untrue.** Everything else goes as
-a line to `backlog.md`, created by the PR that adds its first line; in doubt, pull it in the same PR.
+**A PR pulls only the doc places its own diff would otherwise make untrue.** Everything else goes as a box to the design's tracking issue, or to an issue of its own; in doubt, pull it in the same PR.
 
 ## Correcting a Value
 

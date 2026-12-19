@@ -996,7 +996,6 @@ foreach ($file in $candidates) {
 # From `*(Queued` up to the closing `)*`, with `roadmap.md` anywhere in
 # between - the note carries a Markdown link, whose own `)` must not end it.
 $backlogRoadmapPattern = '\*\(Queued\b(?:(?!\)\*).)*?\broadmap\.md'
-$backlogStruckPattern = '^(?:[-*+]|\d+[.)])\s+(?:\*\*[^*]+\*\*\s*[-\u2013\u2014:]*\s*)?~~'
 $backlogMaxDays = 30
 # Threshold, ref to count on and the merged-PR subject test come from the script get-audit-due.ps1 calls too,
 # read only when there is a backlog file: a run without one asks git nothing for them.
@@ -1103,37 +1102,25 @@ if (Test-Path -LiteralPath $backlogFile -PathType Leaf) {
     }
     $global:LASTEXITCODE = 0
 
-    $headEnd = -1
-    for ($i = 0; $i -lt $backlogLines.Count; $i++) { if ($backlogLines[$i] -match '^-{3,}\s*$') { $headEnd = $i; break } }
-    $points = [System.Collections.Generic.List[int[]]]::new()
-    $inFence = $false
-    $start = -1
-    for ($i = 0; $i -le $backlogLines.Count; $i++) {
-        $line = if ($i -lt $backlogLines.Count) { $backlogLines[$i] } else { '' }
-        $isFence = $line -match '^\s*(```|~~~)'
-        $ends = $isFence -or $inFence -or $line -match '^\s*$' -or $line -match '^\s{0,3}#{1,6}\s' -or
-            $line -match '^(?:[-*+]|\d+[.)])\s'
-        if ($ends -and $start -ge 0) { $points.Add([int[]]@($start, ($i - 1))); $start = -1 }
-        if ($isFence) { $inFence = -not $inFence; continue }
-        if (-not $inFence -and $i -gt $headEnd -and $line -match '^(?:[-*+]|\d+[.)])\s') { $start = $i }
-    }
+    # The reading of a point is the one of convert-list-lines.ps1 (ww3d/playbook#890): get-list-points.ps1.
+    $points = @(& (Join-Path $PSScriptRoot 'get-list-points.ps1') -Line $backlogLines)
 
     foreach ($point in $points) {
         $backlogRaw++
-        $pointText = (($backlogLines[$point[0]..$point[1]] | ForEach-Object { $_.Trim() }) -join ' ')
-        if ($backlogLines[$point[0]] -match $backlogStruckPattern) { $backlogDropped['struck through']++; continue }
+        $pointText = (($backlogLines[$point.Start..$point.End] | ForEach-Object { $_.Trim() }) -join ' ')
+        if ($point.Struck) { $backlogDropped['struck through']++; continue }
 
         $note = if ($pointText -cmatch $backlogRoadmapPattern) {
             'exempt: roadmap place'
         } elseif ($pointText.Contains('**Trigger:**')) {
             'exempt: named trigger'
-        } elseif ($null -eq $committedAt -or $committedAt.Count -le $point[1]) {
+        } elseif ($null -eq $committedAt -or $committedAt.Count -le $point.End) {
             'ages: age unknown (no git history)'
-        } elseif (@($point[0]..$point[1] | Where-Object { $cutOff[$_] }).Count -gt 0) {
+        } elseif (@($point.Start..$point.End | Where-Object { $cutOff[$_] }).Count -gt 0) {
             'ages: age unknown (shallow history)'
         } else {
-            $oldestLine = $point[0]
-            foreach ($n in $point[0]..$point[1]) { if ($committedAt[$n] -lt $committedAt[$oldestLine]) { $oldestLine = $n } }
+            $oldestLine = $point.Start
+            foreach ($n in $point.Start..$point.End) { if ($committedAt[$n] -lt $committedAt[$oldestLine]) { $oldestLine = $n } }
             $oldest = $committedAt[$oldestLine]
             $days = [int][math]::Floor(([datetimeoffset]::UtcNow - [datetimeoffset]::FromUnixTimeSeconds($oldest)).TotalDays)
             $merges = & $prMergesSince $committedIn[$oldestLine]
@@ -1154,7 +1141,7 @@ if (Test-Path -LiteralPath $backlogFile -PathType Leaf) {
         $entries.Add([pscustomobject]@{
                 Source    = 'backlog'
                 Path      = $backlogPath
-                Line      = $point[0] + 1
+                Line      = $point.Start + 1
                 Text      = $pointText
                 Note      = $note
                 Carrier   = ''

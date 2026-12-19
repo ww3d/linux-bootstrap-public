@@ -2,9 +2,9 @@
 name: dev-task
 description: 'Dev-Session: /dev-task [repo]#[N] arbeitet die Spec der Design-Runde auf ihrem Branch ab und oeffnet den Draft-PR; /dev-task "[auftrag]" pusht sofort Branch und Draft-PR mit dem Auftrag woertlich. Triggert bei "/dev-task", "dev-task", "setz issue #N um", "arbeite die spec ab". Nur fuer GitHub-Repos.'
 metadata:
-  version: "3.0.0"
+  version: "4.0.0"
   source: ww3d/playbook
-  checksum: "sha256:9459d55bce45c227f8dc183f3da6b4fbe1f68fff7390b1debb93ad4bc94b44a3"
+  checksum: "sha256:a09a1b06a195a1c56f9e12ad9da17ef3b635395b673f3c6cc367b864db2523a2"
   # Written by ./scripts/check-skill-budget.ps1 -UpdateMeasurement, which needs an
   # ANTHROPIC_API_KEY; every later run recomputes the value and reports drift. Empty means no
   # real measurement has run yet - an invented number would be the false green this gate is against.
@@ -30,9 +30,10 @@ metadata:
 1. Den Issue-Body vollstaendig lesen (`gh api repos/<owner>/<repo>/issues/<N> --jq .body`;
    Connector: `issue_read`). Er verlinkt Branch, Spec-Datei
    `docs/tasks/<N>-<slug>.md`, Decision-Log, Zeilen-Datei und `Review-Mode: <mode>`.
-2. Den Branch holen: `git fetch origin && git switch <branch>` (Connector: `get_file_contents` mit
+2. Traegt der Body keine Zeile `Approved: <datum> <quelle>` und nennt der Startauftrag kein Wort des Maintainers zu genau diesem Start, baut die Session nicht und meldet es ihrem Besitzer.
+3. Den Branch holen: `git fetch origin && git switch <branch>` (Connector: `get_file_contents` mit
    `ref` auf den Branch).
-3. Spec-Datei, Decision-Log und Zeilen-Datei am Head des Branches **vollstaendig** lesen. Die Spec
+4. Spec-Datei, Decision-Log und Zeilen-Datei am Head des Branches **vollstaendig** lesen. Die Spec
    ist der Auftrag; bei Widerspruch zu den Docs gilt ihr Lese-Auftrag
    ([`.claude/skills/ccweb-prompt/reference/spec.md`](../ccweb-prompt/reference/spec.md)
    § "Lese-Auftrag").

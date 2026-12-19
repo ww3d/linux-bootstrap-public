@@ -37,17 +37,9 @@ merged PRs since the commit the latest audit names and check (a) by hand.
   **audit head**. A session reads the latest audit head — metadata block plus the short-form
   section, in full — before the first action of the trigger `audit`, and receipts it as `+ Audit —
   <sha> read (<file name>)`.
-- The audit works off the doc catch-up lines in `backlog.md` (`.agents/rules/docs.md` §
-  "Documentation") in one bundle, index files included (`CLAUDE.md`, `README.md`, link lists under
-  `docs/**`); it changes no production or test code — it corrects markers and enters points,
-  everything else becomes an order of its own. A backlog line is aged once more PRs than the audit
-  threshold were merged since it was written, or more than 30 days passed, whichever comes first; an
-  aged line goes as a mandatory point into the tracking issue of the next slice.
+- The audit works off the open doc catch-up boxes (`.agents/rules/docs.md` § "Documentation") in one bundle, index files included (`CLAUDE.md`, `README.md`, link lists under `docs/**`); it changes no production or test code — it corrects markers and enters points, everything else becomes an order of its own.
 
-- **A marker is covered once its point stands at any valid carrier;** a marker at none is a finding
-  the state audit carries to one — the tracking issue of the slice that makes it due, otherwise
-  `roadmap.md` / `backlog.md`, for a foreign-only point an open issue there — never to a foreign
-  design's tracking issue.
+- **A marker is covered once its point stands at a valid carrier;** a marker at none is a finding the state audit carries to one — the tracking issue of the slice that makes it due, otherwise an issue of its own, for a foreign-only point an open issue there — never to a foreign design's tracking issue.
 
 ## Design Round
 
@@ -105,8 +97,8 @@ merged PRs since the commit the latest audit names and check (a) by hand.
   "nicht nachgelesen", which the controller reads and puts to the maintainer.
 
 - **State, selectively:** the index of the remaining docs (`docs/**` and root `*.md` as path +
-  purpose, without `docs/overview/`) and the **running slice** (open tracking issue body plus its
-  `roadmap.md` lines). Roadmap, backlog and architecture doc are not read in full up front; any
+  purpose, without `docs/overview/`) and the **running slice** (open tracking issue body). The
+  architecture doc is not read in full up front; any
   source a statement or decision touches — a document, a decision log, an issue, a dependency or
   model-template repo — is read **in full first**. Exception, decision log: where the round keeps a
   mandatory part (the order, the handover, the maintainer's standing directives and the open points per
@@ -147,9 +139,7 @@ project-specific override in `CLAUDE.md`). Its reason stands beside it.
 - A `[partial]` may add `present:` with the part that is there — after the marker, up to the next
   marker or the paragraph's end. Without `missing:` it is undetermined, the form in which a "not at
   all" survives. Splitting into `[met]` + `[planned]` stays allowed.
-- **A marker may reference its carrier:** `[planned #45]`, `[planned roadmap]`, `[planned backlog]`,
-  likewise for `[partial]`, and for a foreign issue `[planned <owner>/<repo>#12]`, where only open
-  or closed is checked. The state audit sets the reference; a marker without one stays valid.
+- **A marker may reference its carrier:** `[planned #45]`, likewise for `[partial]`, and for a foreign issue `[planned <owner>/<repo>#12]`, where only open or closed is checked. The state audit sets the reference; a marker without one stays valid.
 - **"By construction" names the construction;** without it the marker is `[planned]`.
 - **A marker is a display, not a carrier:** the state audit carries every uncarried `[planned]` /
   `[partial]` point to one.

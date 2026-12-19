@@ -129,7 +129,7 @@ author, on drafts too.
 - **A long run** — nightly, e2e, integration, the full run before a build or release — is a run of
   its own kind with its limit named explicitly, never cut into pieces.
 - **Time budget: never slower.** A test sum over its last measured sum is red; a PR never slows tests.
-  The 3 min sum holds hard once reached; a sum over 3 min opens a fix issue at once, `plan/now`. Every full run
+  The 3 min sum holds hard once reached; a sum over 3 min opens a fix issue at once, proposed for `plan/now`. Every full run
   measures the sum. Fast set < 45 s, unit tests < 30 s stay targets.
 - **Every run is one line under "How tested":** in the playbook `scripts/common/new-run-line.ps1 -Path <test files>` writes it from the run's own result, never by hand; other repos write it by hand.
 

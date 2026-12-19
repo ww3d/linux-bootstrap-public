@@ -13,7 +13,7 @@
 - [Klassengroesse](#klassengroesse)
 - [Kommentare](#kommentare)
 - [PR-Body vs. Diff](#pr-body-vs-diff)
-- [Backlog-Gegencheck](#backlog-gegencheck)
+- [Traeger-Gegencheck](#traeger-gegencheck)
 - [Mitgeliefertes Log](#mitgeliefertes-log)
 - [Fehlerart je Befund](#fehlerart-je-befund)
 - [Altcode-Marke je Befund](#altcode-marke-je-befund)
@@ -105,9 +105,9 @@ Zwei Pruefpunkte fuer jeden Diff, der Regel- oder Skill-Text aendert (`AGENTS.md
   Wahrheitsquelle als von diesem PR erledigt fuehrt, das Issue am Head lesen: offen? Checkliste,
   und steht darin noch ein unabgehakter Punkt?
 
-## Backlog-Gegencheck
+## Traeger-Gegencheck
 
-- **Backlog-Gegencheck (beide Richtungen).** Erledigt der PR einen Eintrag, der in `backlog.md`, `roadmap.md` oder einem Issue als offen gefuehrt wird, **muss er ihn im selben PR streichen** (durchstreichen, nicht loeschen). Bei Doku-Nachzuegen die Wahrheitsquellen **einzeln** gegenpruefen — `architecture.md`, `roadmap.md`, `backlog.md`, betroffene Nutzer-Docs.
+- **Traeger-Gegencheck (beide Richtungen).** Erledigt der PR einen Punkt, der in einem Issue als offener Kasten steht, **muss er ihn im selben PR abhaken**. Bei Doku-Nachzuegen die Wahrheitsquellen **einzeln** gegenpruefen — `architecture.md` und die betroffenen Nutzer-Docs.
 - Jeder Eintrag `moved-fix` ist ein `issue: (blocking)`, ohne Ermessen. Ein
   Eintrag `no-known-fix` (die Zeile traegt `**No known fix:**`) blockt nicht von selbst: er
   steht in der Tabelle "Verschobenes", und der Grund wird am Diff geprueft — ist der Fix doch
