@@ -108,9 +108,6 @@ alias df='df -h'
 alias du='du -h'
 alias free='free -h'
 
-# Personal
-alias pwsh='pwsh-preview'
-
 # Safety nets — uncomment if desired
 # alias rm='rm -i'
 # alias cp='cp -i'
