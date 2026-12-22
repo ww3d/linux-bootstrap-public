@@ -23,9 +23,6 @@ endif
 " Colorscheme — Catppuccin (Mocha for dark terminals, Latte for GUI)
 " ----------------------------------------------------------------------------
 autocmd ColorScheme catppuccin_mocha highlight Normal guibg=NONE ctermbg=NONE
-autocmd ColorScheme catppuccin_mocha highlight NonText guibg=NONE ctermbg=NONE
-autocmd ColorScheme catppuccin_mocha highlight LineNr guibg=NONE ctermbg=NONE
-autocmd ColorScheme catppuccin_mocha highlight SignColumn guibg=NONE ctermbg=NONE
 
 if has('gui_running')
     colorscheme catppuccin_latte
