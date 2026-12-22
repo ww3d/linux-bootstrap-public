@@ -27,15 +27,15 @@ readonly DEST_TIMER="/etc/systemd/system/${SCRIPT_NAME}.timer"
 
 # Schedule mode - pick one:
 #
-# Wall-clock mode (default): runs at fixed wall-clock times via OnCalendar=.
+# Wall-clock mode: runs at fixed wall-clock times via OnCalendar=.
 #   Test expressions with: systemd-analyze calendar "<expr>"
 #
-# Interval mode: runs N after the last activation via OnUnitActiveSec=,
-#   regardless of wall-clock time. Set INTERVAL to a non-empty time span
-#   (e.g. "3h") to switch modes - SCHEDULE is then ignored.
+# Interval mode (default): runs N after the last activation via OnUnitActiveSec=,
+#   regardless of wall-clock time. Active while INTERVAL is a non-empty
+#   time span (e.g. "3h") - SCHEDULE is then ignored.
 #
 readonly SCHEDULE="daily"      # used when INTERVAL is empty
-readonly INTERVAL="6h"         # set to e.g. "3h" to use interval mode
+readonly INTERVAL="6h"         # set to "" to use wall-clock mode
 readonly BOOT_DELAY="15min"    # first run after boot (interval mode only)
 
 # Maximum randomized delay added to each scheduled run

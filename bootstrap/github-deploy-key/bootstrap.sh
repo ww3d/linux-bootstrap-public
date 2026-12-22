@@ -3,7 +3,7 @@
 # bootstrap.sh - Set up a per-host SSH deploy key for the linux-bootstrap repo
 #
 # This is the chicken-and-egg bootstrap: it runs BEFORE the repo can be cloned,
-# so unlike the other setups under bootstrap/ it must be self-contained. Copy
+# so it must be self-contained. Copy
 # this single file to a fresh host (e.g. via scp), run it as root, and follow
 # the on-screen prompt to register the generated public key as a GitHub deploy
 # key.

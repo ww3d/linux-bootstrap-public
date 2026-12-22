@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sysupdate - daily system maintenance for Debian/Ubuntu
+# sysupdate - periodic system maintenance for Debian/Ubuntu
 # Designed to run unattended via systemd timer; logs to journald.
 
 set -euo pipefail

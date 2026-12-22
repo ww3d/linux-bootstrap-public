@@ -64,6 +64,8 @@ sudo git clone https://github.com/ww3d/linux-bootstrap-public.git /opt/linux-boo
 sudo /opt/linux-bootstrap/bootstrap/<setup>/bootstrap.sh
 ```
 
+`debian-host` needs parameters; `bootstrap.sh --help` lists them.
+
 To pick up updates later:
 
 ```sh
@@ -77,13 +79,14 @@ The bootstrap scripts are idempotent — re-run after any `git pull`.
 ## Conventions
 
 - `#!/usr/bin/env bash` and `set -euo pipefail` where appropriate.
-- Executable scripts have no file extension (called as commands).
-- Each subfolder contains a short README describing its contents.
+- Scripts meant for the `PATH` have no file extension (called as commands); each
+  setup's entry point is `bootstrap.sh`.
+- Each setup script describes its purpose in the header comment.
 - Comments in code are in English.
 
 ## Target systems
 
-Primarily tested on Debian 11/12/13. Most scripts should work on any reasonably
+Primarily tested on Debian 12/13. Most scripts should work on any reasonably
 recent Debian-family system.
 
 ## License
