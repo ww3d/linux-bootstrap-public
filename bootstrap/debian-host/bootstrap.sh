@@ -156,7 +156,7 @@ step_timesync() {
     local installed=()
     local pkg
     for pkg in "${ntpsec_pkgs[@]}"; do
-        if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q '^install ok installed'; then
+        if grep -q '^install ok installed' < <(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null); then
             installed+=("$pkg")
         fi
     done
@@ -260,7 +260,7 @@ step_dhcp_client() {
     local installed=()
     local pkg
     for pkg in "${dhcp_pkgs[@]}"; do
-        if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q '^install ok installed'; then
+        if grep -q '^install ok installed' < <(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null); then
             installed+=("$pkg")
         fi
     done
@@ -348,7 +348,7 @@ step_default_profile() {
         return
     fi
     # Copy dotfiles and subdirs (note the /. to also copy hidden files)
-    cp -r "$src"/. /root/
+    cp -R "$src"/. /root/
     # Don't ship the README to the host
     rm -f /root/README.md
     date -Iseconds > "$marker"
@@ -364,6 +364,7 @@ step_powershell() {
     fi
     local tmp
     tmp=$(mktemp -d)
+    # /etc/os-release exists on the target host only; nothing to follow here.
     # shellcheck disable=SC1091
     source /etc/os-release
     wget -q "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb" -O "$tmp/ms.deb"
@@ -422,11 +423,11 @@ disk_in_use() {
     # anywhere, or used as swap. Last-line-of-defense safety check.
     local disk=$1
     # Check mountpoints (disk + all children). Any non-whitespace line = in use.
-    if lsblk -nrlo MOUNTPOINT "$disk" 2>/dev/null | grep -qE '\S'; then
+    if grep -qE '\S' < <(lsblk -nrlo MOUNTPOINT "$disk" 2>/dev/null); then
         return 0
     fi
     # Check swap usage
-    if awk '{print $1}' /proc/swaps 2>/dev/null | grep -qxE "${disk}[0-9p]*"; then
+    if grep -qxE "${disk}[0-9p]*" < <(awk '{print $1}' /proc/swaps 2>/dev/null); then
         return 0
     fi
     return 1
