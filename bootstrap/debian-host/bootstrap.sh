@@ -422,10 +422,11 @@ disk_in_use() {
     # Returns 0 (true) if the disk or any of its partitions is mounted
     # anywhere, or used as swap. Last-line-of-defense safety check.
     local disk=$1
-    # Check mountpoints (disk + all children). Any non-whitespace line = in use.
-    if grep -qE '\S' < <(lsblk -nrlo MOUNTPOINT "$disk" 2>/dev/null); then
-        return 0
-    fi
+    # Check mountpoints (disk + all children). Any non-whitespace line = in use,
+    # and so is a disk that lsblk cannot read.
+    local mounts
+    mounts=$(lsblk -nro MOUNTPOINT "$disk") || return 0
+    [[ "$mounts" =~ [^[:space:]] ]] && return 0
     # Check swap usage
     if grep -qxE "${disk}[0-9p]*" < <(awk '{print $1}' /proc/swaps 2>/dev/null); then
         return 0
@@ -462,18 +463,60 @@ get_data_disks() {
     done
 }
 
+require_empty_disk() {
+    # Returns 0 only if the disk is provably empty: nothing on top of it
+    # (partition, LVM, RAID, LUKS) and no signature. A failing tool counts as
+    # "not empty".
+    local disk=$1
+    local found offset rc
+
+    found=$(lsblk -nrpo NAME "$disk" | tail -n +2 | paste -sd ' ') || found="unknown content (lsblk failed)"
+    if [[ -z "$found" ]]; then
+        found=$(wipefs --no-act --noheadings --output TYPE "$disk" | paste -sd ' ') \
+            || found="unknown content (wipefs failed)"
+    fi
+    if [[ -z "$found" ]]; then
+        # The first partition starts at 1 MiB, on old disks at sector 63. A
+        # signature there is a filesystem whose partition table got lost.
+        for offset in 0 32256 1048576; do
+            rc=0
+            found=$(blkid --probe --offset "$offset" "$disk") || rc=$?
+            # 2 = nothing found; anything else is a hit, an ambiguous hit or an error
+            [[ "$rc" -eq 2 ]] && continue
+            found="a signature at byte $offset (${found:-blkid exit code $rc})"
+            break
+        done
+    fi
+    [[ -z "$found" ]] && return 0
+
+    err "$disk: SAFETY ABORT — not empty, found: $found. Nothing was changed, manual review needed"
+    return 1
+}
+
+find_data_mount() {
+    # Prints "DEVICE MOUNT_POINT" if the disk is mounted as a data disk: at the
+    # given mount point or, because sdX names can swap between boots, at that of
+    # another data disk.
+    local disk=$1
+    local wanted base devices source target
+    wanted=$(realpath -m "$2")
+    base=$(realpath -m "$DATA_MOUNT")
+    devices=$(lsblk -nrpo NAME "$disk") || return 1
+    while read -r source target; do
+        if [[ "$target" == "$wanted" || "$target" =~ ^"$base"[0-9]*$ ]] \
+            && grep -qxF -- "$source" <<<"$devices"; then
+            printf '%s %s\n' "$source" "$target"
+            return
+        fi
+    done < <(findmnt -nro SOURCE,TARGET)
+}
+
+# Runs as a condition ("if ! provision_disk"), where bash ignores set -e: every
+# command that can fail needs its own "|| return 1".
 provision_disk() {
     local disk=$1
     local mount_point=$2
-    local part
-    local just_partitioned=0
-
-    # SAFETY: never touch a disk that's mounted or used as swap, regardless
-    # of what detection said. Last line of defense against bugs above.
-    if disk_in_use "$disk"; then
-        err "$disk: SAFETY ABORT — disk or one of its partitions is mounted/swap-active"
-        return 1
-    fi
+    local part mounted other
 
     # NVMe uses pNN suffix (e.g. /dev/nvme0n1p1), everything else just N (e.g. /dev/sdb1)
     if [[ "$disk" =~ nvme ]]; then
@@ -487,63 +530,71 @@ provision_disk() {
         return 1
     fi
 
-    # 1. Partition (idempotent: only if target partition doesn't exist).
-    # Checking for $part rather than GPT label handles the case where a previous
-    # attempt left a GPT header but no partition entries.
+    mounted=$(find_data_mount "$disk" "$mount_point") || return 1
+    if [[ -n "$mounted" ]]; then
+        # A previous run finished this disk
+        read -r part mount_point <<<"$mounted"
+    elif disk_in_use "$disk"; then
+        # SAFETY: never touch a disk that's mounted or used as swap, regardless
+        # of what detection said. Last line of defense against bugs above.
+        err "$disk: SAFETY ABORT — disk or one of its partitions is swap-active or mounted, but not at $mount_point"
+        return 1
+    elif other=$(findmnt -nro SOURCE --mountpoint "$mount_point"); then
+        err "$disk: SAFETY ABORT — $mount_point is already in use by $other"
+        return 1
+    fi
+
+    # 1. Partition and format, only if the disk is empty. An existing first
+    # partition is never formatted, only checked below.
     if [[ ! -b "$part" ]]; then
+        require_empty_disk "$disk" || return 1
         log "Partitioning $disk (GPT, single partition)"
-        sfdisk --label gpt "$disk" >/dev/null <<EOF
-,,L
-EOF
+        sfdisk --label gpt "$disk" >/dev/null <<<",,L" || { err "$disk: partitioning failed"; return 1; }
         partprobe "$disk" 2>/dev/null || true
         udevadm settle 2>/dev/null || true
         [[ -b "$part" ]] || { err "$part still not present after sfdisk + udevadm settle"; return 1; }
-        just_partitioned=1
         ok "$disk: partitioned"
-    else
-        skip "$disk: $part already exists"
+
+        log "Formatting $part as $DATA_FS"
+        local mkfs=(mkfs.ext4 -F)
+        [[ "$DATA_FS" == "xfs" ]] && mkfs=(mkfs.xfs -f)
+        "${mkfs[@]}" -L "data$(basename "$disk")" "$part" >/dev/null \
+            || { err "$part: ${mkfs[0]} failed"; return 1; }
+        ok "$part: formatted as $DATA_FS"
     fi
 
-    # 2. Format
-    # If we just partitioned, any FS signature blkid sees must be stale (it was
-    # there before sfdisk wrote the new partition table). Format unconditionally
-    # in that case so we don't silently inherit an old filesystem.
+    # 2. Check the filesystem
     local current_fs
-    current_fs=$(blkid -s TYPE -o value "$part" 2>/dev/null || true)
-    if [[ "$just_partitioned" -eq 1 || -z "$current_fs" ]]; then
-        log "Formatting $part as $DATA_FS"
-        if [[ "$DATA_FS" == "xfs" ]]; then
-            mkfs.xfs -f -L "data$(basename "$disk")" "$part" >/dev/null
-        else
-            mkfs.ext4 -F -L "data$(basename "$disk")" "$part" >/dev/null
-        fi
-        ok "$part: formatted as $DATA_FS"
-    elif [[ "$current_fs" == "$DATA_FS" ]]; then
-        skip "$part: already $DATA_FS"
-    else
-        err "$part: has $current_fs, refusing to reformat (manual review needed)"
+    current_fs=$(blkid -s TYPE -o value "$part" || true)
+    if [[ "$current_fs" != "$DATA_FS" ]]; then
+        err "$part: SAFETY ABORT — has ${current_fs:-no known filesystem}, not $DATA_FS, refusing to format (manual review needed)"
         return 1
     fi
 
     # 3. Mount point + fstab
-    mkdir -p "$mount_point"
+    mkdir -p "$mount_point" || return 1
     local uuid
-    uuid=$(blkid -s UUID -o value "$part")
+    uuid=$(blkid -s UUID -o value "$part") || { err "$part: has no UUID"; return 1; }
     local fstab_line="UUID=$uuid  $mount_point  $DATA_FS  defaults,noatime  0 2"
 
-    if grep -qF "UUID=$uuid" /etc/fstab; then
+    # Matches UUID=, LABEL= and device entries alike, but not comments
+    other=$(findmnt --fstab -nro TARGET --source "$part" || true)
+    if [[ -n "$other" && "$(realpath -m "$other")" == "$(realpath -m "$mount_point")" ]]; then
         skip "fstab entry for $part"
+    elif [[ -n "$other" ]]; then
+        err "$part: SAFETY ABORT — /etc/fstab mounts it at $other, not at $mount_point"
+        return 1
     else
-        sed -i.bak "\|[[:space:]]${mount_point}[[:space:]]|d" /etc/fstab
-        printf '%s\n' "$fstab_line" >> /etc/fstab
+        sed -i.bak "\|[[:space:]]${mount_point}[[:space:]]|d" /etc/fstab || return 1
+        printf '%s\n' "$fstab_line" >> /etc/fstab || return 1
         ok "fstab entry: $part → $mount_point"
     fi
 
-    systemctl daemon-reload
-    if mountpoint -q "$mount_point"; then
+    systemctl daemon-reload || return 1
+    if [[ -n "$mounted" ]]; then
         skip "$mount_point already mounted"
     else
-        mount "$mount_point"
+        mount "$mount_point" || { err "$part: mounting at $mount_point failed"; return 1; }
         ok "$mount_point mounted"
     fi
 }

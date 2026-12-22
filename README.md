@@ -11,7 +11,8 @@ setups, but written generically enough to be useful elsewhere.
 .
 ├── scripts/    # maintenance and helper scripts (run repeatedly)
 ├── bootstrap/  # one-shot setup scripts for fresh systems
-└── templates/  # config file templates
+├── templates/  # config file templates
+└── tests/      # tests for the scripts
 ```
 
 ## Scripts
