@@ -511,6 +511,17 @@ find_data_mount() {
     done < <(findmnt -nro SOURCE,TARGET)
 }
 
+first_partition() {
+    # Prints the device of partition number 1, nothing if there is none. Its name
+    # depends on the kind of disk (sdb1, mmcblk0p1), so ask the kernel for it.
+    local file
+    for file in "/sys/class/block/$(basename "$1")"/*/partition; do
+        if [[ -e "$file" && "$(<"$file")" == 1 ]]; then
+            printf '/dev/%s\n' "$(basename "$(dirname "$file")")"
+        fi
+    done
+}
+
 # Runs as a condition ("if ! provision_disk"), where bash ignores set -e: every
 # command that can fail needs its own "|| return 1".
 provision_disk() {
@@ -518,17 +529,13 @@ provision_disk() {
     local mount_point=$2
     local part mounted other
 
-    # NVMe uses pNN suffix (e.g. /dev/nvme0n1p1), everything else just N (e.g. /dev/sdb1)
-    if [[ "$disk" =~ nvme ]]; then
-        part="${disk}p1"
-    else
-        part="${disk}1"
-    fi
-
     if [[ ! -b "$disk" ]]; then
         err "$disk not present"
         return 1
     fi
+    # A link such as /dev/disk/by-id/... becomes the kernel name
+    disk=$(realpath "$disk") || return 1
+    part=$(first_partition "$disk")
 
     mounted=$(find_data_mount "$disk" "$mount_point") || return 1
     if [[ -n "$mounted" ]]; then
@@ -546,13 +553,14 @@ provision_disk() {
 
     # 1. Partition and format, only if the disk is empty. An existing first
     # partition is never formatted, only checked below.
-    if [[ ! -b "$part" ]]; then
+    if [[ -z "$part" ]]; then
         require_empty_disk "$disk" || return 1
         log "Partitioning $disk (GPT, single partition)"
         sfdisk --label gpt "$disk" >/dev/null <<<",,L" || { err "$disk: partitioning failed"; return 1; }
         partprobe "$disk" 2>/dev/null || true
         udevadm settle 2>/dev/null || true
-        [[ -b "$part" ]] || { err "$part still not present after sfdisk + udevadm settle"; return 1; }
+        part=$(first_partition "$disk")
+        [[ -b "$part" ]] || { err "$disk: first partition still not present after sfdisk + udevadm settle"; return 1; }
         ok "$disk: partitioned"
 
         log "Formatting $part as $DATA_FS"

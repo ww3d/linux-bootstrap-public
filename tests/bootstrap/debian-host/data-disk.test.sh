@@ -60,14 +60,11 @@ new_case() {
     : > /etc/fstab
 }
 
-# Attaches the image. DISK is a link, so that partitions follow the sdX naming
-# (disk1, disk2) instead of loopNp1.
+# Attaches the image. DISK is a link, which keeps the output readable.
 attach() {
     LOOP=$(losetup --find --partscan --show "$IMAGE")
     LOOPS+=("$LOOP")
     ln -s "$LOOP" "$DISK"
-    ln -s "${LOOP}p1" "${DISK}1"
-    ln -s "${LOOP}p2" "${DISK}2"
 }
 
 partition() { sfdisk --quiet --label gpt "$DISK" && partprobe "$DISK"; }
@@ -75,16 +72,21 @@ partition() { sfdisk --quiet --label gpt "$DISK" && partprobe "$DISK"; }
 attach_ext4_partition() {
     attach
     echo , | partition
-    mkfs.ext4 -q "${DISK}1"
+    mkfs.ext4 -q "${LOOP}p1"
 }
 
 snapshot() { sync; cp --sparse=always "$IMAGE" "$DIR/before.img"; }
 
+# Loads the script's functions without running it
+load_script() {
+    # shellcheck source=/dev/null
+    source <(sed '/^main "\$@"$/d' "$SCRIPT")
+}
+
 # Runs the real data disk step and collects its output in OUT
 run_step() {
     OUT=$(
-        # shellcheck source=/dev/null
-        source <(sed '/^main "\$@"$/d' "$SCRIPT")
+        load_script
         # Read by the sourced script
         # shellcheck disable=SC2034
         WITH_DATA_DISK=1 DATA_DISK=$DISK DATA_FS=$FS DATA_MOUNT=$MOUNT
@@ -146,6 +148,60 @@ test_empty_disk_is_formatted_as_ext4() {
     expect_format
 }
 
+# expect_disk_name NAME: the disk is set up when given as NAME, and a second
+# run finds it done
+expect_disk_name() {
+    DISK=$1
+    run_step
+    says "formatted as $FS"
+    says_not "✗"
+    mounted
+    [[ "$(blkid -s LABEL -o value "${LOOP}p1")" == "data$(basename "$LOOP")" ]] || ERRORS+=("wrong label")
+    snapshot
+    run_step
+    says "data already mounted"
+    says_not "✗"
+    says_not "✓"
+    unchanged
+}
+
+test_kernel_name_ending_in_a_digit_is_formatted() {
+    # Loop devices name their partitions like mmcblk0: loop0p1
+    new_case kernel_name_ending_in_a_digit_is_formatted 400M xfs
+    attach
+    expect_disk_name "$LOOP"
+}
+
+test_by_id_name_is_formatted() {
+    new_case by_id_name_is_formatted 400M xfs
+    attach
+    ln -s "$LOOP" "$DIR/ata-Example_Disk_1TB_0123456789"
+    expect_disk_name "$DIR/ata-Example_Disk_1TB_0123456789"
+}
+
+test_nvme_by_id_name_is_formatted() {
+    new_case nvme_by_id_name_is_formatted 400M xfs
+    attach
+    ln -s "$LOOP" "$DIR/nvme-Example_Disk_1TB_0123456789"
+    expect_disk_name "$DIR/nvme-Example_Disk_1TB_0123456789"
+}
+
+test_first_partition_is_found_for_every_kind_of_disk() {
+    # Loop devices cover only one naming scheme, so the others get a fake /sys
+    new_case first_partition_is_found_for_every_kind_of_disk 1M ext4
+    local disk suffix sys="$DIR/sys"
+    for disk in sdz:1 mmcblk9:p1 nvme9n1:p1; do
+        suffix=${disk#*:} disk=${disk%:*}
+        mkdir -p "$sys/$disk/$disk$suffix" "$sys/$disk/${disk}${suffix%1}2" "$sys/$disk/queue"
+        echo 1 > "$sys/$disk/$disk$suffix/partition"
+        echo 2 > "$sys/$disk/${disk}${suffix%1}2/partition"
+    done
+    mount --bind "$sys" /sys/class/block
+    OUT=$(load_script; for disk in sdz mmcblk9 nvme9n1; do first_partition "/dev/$disk"; done)
+    umount /sys/class/block
+    [[ "$OUT" == $'/dev/sdz1\n/dev/mmcblk9p1\n/dev/nvme9n1p1' ]] || ERRORS+=("wrong partitions")
+}
+
 test_filesystem_on_whole_disk_is_refused() {
     new_case filesystem_on_whole_disk_is_refused 64M ext4
     mkfs.ext4 -q "$IMAGE"
@@ -157,7 +213,7 @@ test_only_second_partition_is_refused() {
     new_case only_second_partition_is_refused 64M ext4
     attach
     printf '2: start=40M\n' | partition
-    mkfs.ext4 -q "${DISK}2"
+    mkfs.ext4 -q "${LOOP}p2"
     expect_refusal
 }
 
@@ -165,7 +221,7 @@ test_blank_first_partition_beside_data_is_refused() {
     new_case blank_first_partition_beside_data_is_refused 64M ext4
     attach
     printf ',30M\n,\n' | partition
-    mkfs.ext4 -q "${DISK}2"
+    mkfs.ext4 -q "${LOOP}p2"
     expect_refusal
 }
 
@@ -232,7 +288,7 @@ test_stale_fstab_entry_of_mounted_disk_is_replaced() {
 test_fstab_entry_for_other_mount_point_is_refused() {
     new_case fstab_entry_for_other_mount_point_is_refused 64M ext4
     attach_ext4_partition
-    echo "UUID=$(blkid -s UUID -o value "${DISK}1") /elsewhere ext4 defaults 0 2" > /etc/fstab
+    echo "UUID=$(blkid -s UUID -o value "${LOOP}p1") /elsewhere ext4 defaults 0 2" > /etc/fstab
     expect_abort
     says "mounts it at /elsewhere"
     not_mounted
@@ -257,7 +313,7 @@ test_disk_mounted_elsewhere_is_refused() {
     new_case disk_mounted_elsewhere_is_refused 64M ext4
     attach_ext4_partition
     mkdir "$DIR/elsewhere"
-    mount -o ro "${DISK}1" "$DIR/elsewhere"
+    mount -o ro "${LOOP}p1" "$DIR/elsewhere"
     expect_refusal
 }
 
@@ -285,7 +341,7 @@ test_failing_mkfs_is_reported() {
 test_failing_mount_is_reported() {
     new_case failing_mount_is_reported 64M ext4
     attach_ext4_partition
-    echo "UUID=$(blkid -s UUID -o value "${DISK}1") $MOUNT ext4 no_such_option 0 2" > /etc/fstab
+    echo "UUID=$(blkid -s UUID -o value "${LOOP}p1") $MOUNT ext4 no_such_option 0 2" > /etc/fstab
     snapshot
     run_step
     says "skipped disk"
