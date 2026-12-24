@@ -41,7 +41,9 @@ readonly BOOT_DELAY="15min"    # first run after boot (interval mode only)
 # Maximum randomized delay added to each scheduled run
 readonly RANDOM_DELAY="30m"
 
-# Resolve repo root (two levels up from this script) and locate the payload
+# Resolve repo root (two levels up from this script) and locate the payload.
+# With CDPATH set, cd would print the path as well.
+unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
