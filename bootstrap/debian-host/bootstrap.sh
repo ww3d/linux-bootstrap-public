@@ -87,6 +87,20 @@ append_line() {
     printf '%s\n' "$2" >> "$1"
 }
 
+# purge WHAT PACKAGE...: removes those of the packages that are installed
+purge() {
+    local what=$1 installed
+    shift
+    mapfile -t installed < <(dpkg-query -W -f='${Status} ${Package}\n' "$@" 2>/dev/null \
+                             | sed -n 's/^install ok installed //p')
+    if [[ ${#installed[@]} -gt 0 ]]; then
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${installed[@]}" >/dev/null
+        ok "purged $what: ${installed[*]}"
+    else
+        skip "no $what packages installed"
+    fi
+}
+
 usage() { sed -n '2,/^# ===/p' "$0" | sed 's/^# \?//; $d'; exit 0; }
 
 require_root() {
@@ -204,21 +218,7 @@ step_timesync() {
         ok "enabled and started systemd-timesyncd"
     fi
 
-    local ntpsec_pkgs=(ntpsec ntpsec-ntpdate ntpsec-ntpdig python3-ntp)
-    local installed=()
-    local pkg
-    for pkg in "${ntpsec_pkgs[@]}"; do
-        if grep -q '^install ok installed' < <(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null); then
-            installed+=("$pkg")
-        fi
-    done
-
-    if [[ ${#installed[@]} -gt 0 ]]; then
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${installed[@]}" >/dev/null
-        ok "purged ntpsec stack: ${installed[*]}"
-    else
-        skip "no ntpsec packages installed"
-    fi
+    purge ntpsec ntpsec ntpsec-ntpdate ntpsec-ntpdig python3-ntp
 }
 
 step_hostname() {
@@ -320,21 +320,7 @@ step_dhcp_client() {
     # leaves dhcpcd active by default, which then overwrites /etc/resolv.conf
     # at lease renew time with its own template-driven version. Purge it so
     # step_dns is the final authority on /etc/resolv.conf.
-    local dhcp_pkgs=(dhcpcd-base dhcpcd5)
-    local installed=()
-    local pkg
-    for pkg in "${dhcp_pkgs[@]}"; do
-        if grep -q '^install ok installed' < <(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null); then
-            installed+=("$pkg")
-        fi
-    done
-
-    if [[ ${#installed[@]} -gt 0 ]]; then
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${installed[@]}" >/dev/null
-        ok "purged DHCP client: ${installed[*]}"
-    else
-        skip "no DHCP client packages installed"
-    fi
+    purge "DHCP client" dhcpcd-base dhcpcd5
 }
 
 step_dns() {
@@ -425,10 +411,7 @@ step_default_profile() {
     local src="$BOOTSTRAP_DIR/templates/default-profile"
     local marker=/root/.profile-installed
 
-    if [[ ! -d "$src" ]]; then
-        err "$src not found — if $BOOTSTRAP_DIR is an interrupted clone, remove it and re-run"
-        return 1
-    fi
+    [[ -d "$src" ]] || die "$src not found — if $BOOTSTRAP_DIR is an interrupted clone, remove it and re-run"
     if [[ -f "$marker" ]]; then
         skip "profile already deployed (delete $marker to redeploy)"
         return
@@ -470,24 +453,17 @@ step_sysupdate() {
         return
     fi
     local installer="$BOOTSTRAP_DIR/bootstrap/sysupdate-timer/bootstrap.sh"
-    if [[ -x "$installer" ]]; then
-        backup /usr/local/bin/sysupdate
-        "$installer"
-        ok "sysupdate + timer installed"
-    else
-        err "$installer not found"
-        return 1
-    fi
+    [[ -x "$installer" ]] || die "$installer not found"
+    backup /usr/local/bin/sysupdate
+    "$installer"
+    ok "sysupdate + timer installed"
 }
 
 step_initial_sysupdate() {
     [[ "$SKIP_INITIAL_SYSUPDATE" -eq 1 ]] && return
     step "Initial sysupdate run"
 
-    if [[ ! -x /usr/local/bin/sysupdate ]]; then
-        err "sysupdate not installed — step_sysupdate must have run first"
-        return 1
-    fi
+    [[ -x /usr/local/bin/sysupdate ]] || die "sysupdate not installed — step_sysupdate must have run first"
 
     # One-shot marker: subsequent provisioning re-runs won't trigger another
     # full sysupdate cycle; the systemd timer takes over from here.
@@ -498,13 +474,9 @@ step_initial_sysupdate() {
     fi
 
     log "Running sysupdate (this may take a few minutes on a fresh install)..."
-    if /usr/local/bin/sysupdate; then
-        date -Iseconds > "$marker"
-        ok "initial sysupdate complete"
-    else
-        err "sysupdate exited non-zero — re-run manually: sysupdate"
-        return 1
-    fi
+    /usr/local/bin/sysupdate || die "sysupdate exited non-zero — re-run manually: sysupdate"
+    date -Iseconds > "$marker"
+    ok "initial sysupdate complete"
 }
 
 disk_in_use() {
@@ -531,25 +503,11 @@ get_data_disks() {
     fi
     # Find disks that the root filesystem lives on. NOTE: -l (list) is critical;
     # without it, lsblk -s emits tree characters (└─) that corrupt awk parsing.
-    local root_disks=()
-    while IFS= read -r line; do
-        [[ -n "$line" ]] && root_disks+=("$line")
-    done < <(lsblk -nslo NAME,TYPE "$(findmnt -no SOURCE /)" 2>/dev/null \
-             | awk '$2 == "disk" {print "/dev/" $1}' | sort -u)
+    local root_disks
+    root_disks=$(lsblk -nslo NAME,TYPE "$(findmnt -no SOURCE /)" 2>/dev/null \
+                 | awk '$2 == "disk" {print "/dev/" $1}') || true
     # All physical disks minus root disks
-    local all_disks=()
-    while IFS= read -r line; do
-        [[ -n "$line" ]] && all_disks+=("$line")
-    done < <(lsblk -nd -o NAME,TYPE | awk '$2 == "disk" {print "/dev/" $1}')
-
-    local d r is_root
-    for d in "${all_disks[@]}"; do
-        is_root=0
-        for r in "${root_disks[@]}"; do
-            [[ "$d" == "$r" ]] && is_root=1 && break
-        done
-        [[ "$is_root" -eq 0 ]] && printf '%s\n' "$d"
-    done
+    lsblk -nd -o NAME,TYPE | awk '$2 == "disk" {print "/dev/" $1}' | grep -vxF -- "$root_disks"
 }
 
 require_empty_disk() {
@@ -704,10 +662,8 @@ step_data_disk() {
     log "Available physical disks:"
     lsblk -d -n -o NAME,SIZE,MODEL,TYPE | awk '$NF == "disk" {sub(/disk$/,""); print "    /dev/" $0}'
 
-    local disks=()
-    while IFS= read -r line; do
-        [[ -n "$line" ]] && disks+=("$line")
-    done < <(get_data_disks)
+    local disks
+    mapfile -t disks < <(get_data_disks)
 
     if [[ ${#disks[@]} -eq 0 ]]; then
         skip "no data disks found (system disk excluded automatically)"

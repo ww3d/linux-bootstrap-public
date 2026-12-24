@@ -360,6 +360,47 @@ test_well_formed_parameters_are_accepted() {
     check "refused" test -e "$WORK/$CASE/apt-called"
 }
 
+test_only_installed_packages_are_purged() {
+    # dpkg-query reads this instead of the packages of the host
+    export DPKG_ADMINDIR="$WORK/$CASE/dpkg"
+    mkdir "$DPKG_ADMINDIR"
+    local entry name want state
+    for entry in ntpsec:install:installed ntpsec-ntpdig:install:installed \
+                 python3-ntp:deinstall:config-files dhcpcd-base:install:installed; do
+        IFS=: read -r name want state <<<"$entry"
+        printf 'Package: %s\nStatus: %s ok %s\nArchitecture: all\nVersion: 1\n\n' "$name" "$want" "$state"
+    done > "$DPKG_ADMINDIR/status"
+    stub apt-get "echo \"\$*\" >> '$WORK/$CASE/apt'"
+    step step_timesync
+    succeeds
+    step step_dhcp_client
+    succeeds
+    check "wrong packages: $(cat "$WORK/$CASE/apt")" cmp "$WORK/$CASE/apt" - <<'EOF'
+purge -y ntpsec ntpsec-ntpdig
+purge -y dhcpcd-base
+EOF
+    : > "$DPKG_ADMINDIR/status"
+    step step_dhcp_client
+    unset DPKG_ADMINDIR
+    succeeds
+    says "no DHCP client packages installed"
+}
+
+test_disks_of_the_root_filesystem_are_no_data_disks() {
+    stub findmnt 'echo /dev/md0'
+    # Root on a RAID of two disks, sdb is free
+    # shellcheck disable=SC2016
+    stub lsblk '[[ "$1" == *s* ]] || { printf "sda disk\nsdb disk\nsdc disk\nsr0 rom\n"; exit; }
+        printf "md0 raid1\nsda2 part\nsda disk\nsdc2 part\nsdc disk\n"'
+    step get_data_disks
+    check "found: $OUT" test "$OUT" = /dev/sdb
+    # Root on something without a disk, as in a container
+    # shellcheck disable=SC2016
+    stub lsblk '[[ "$1" != *s* ]] || exit 32; echo "sdb disk"'
+    step get_data_disks
+    check "found: $OUT" test "$OUT" = /dev/sdb
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed
