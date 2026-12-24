@@ -38,6 +38,7 @@ BOOTSTRAP_DIR="/opt/linux-bootstrap"
 
 LOGFILE="/var/log/setup-debian-host.log"
 HISTORYFILE="/var/log/setup-debian-host.history"
+BACKUP_DIR="/var/backups/setup-debian-host/$(date -u +%Y-%m-%dT%H%M%SZ)"
 
 HOSTNAME_=""
 IP=""
@@ -55,6 +56,23 @@ skip() { printf '%b\n' "${YLW}  ~${RST} $* ${YLW}(already done)${RST}"; }
 err()  { printf '%b\n' "${RED}  ✗${RST} $*" >&2; }
 die()  { err "$*"; exit 1; }
 step() { printf '\n%b\n' "${BLU}== $* ==${RST}"; }
+
+# Keeps a file as it was before this run, in one folder per run. Not next to the
+# file: ifupdown would read a copy in interfaces.d as well.
+backup() {
+    [[ -e "$1" && ! -e "$BACKUP_DIR$1" ]] || return 0
+    (umask 077 && mkdir -p "$BACKUP_DIR") || return 1
+    # -L: behind a symlink, the content is what gets overwritten
+    cp -pL --parents -- "$1" "$BACKUP_DIR" || return 1
+    log "old $1 kept in $BACKUP_DIR"
+}
+
+# edit FILE SED-ARGUMENT...
+edit() {
+    local file=$1
+    shift
+    backup "$file" && sed -i "$@" "$file"
+}
 
 usage() { sed -n '2,/^# ===/p' "$0" | sed 's/^# \?//; $d'; exit 0; }
 
@@ -185,7 +203,7 @@ step_hostname() {
         skip "/etc/hosts: $hosts_line"
     else
         # Remove any previous line for this hostname, then append
-        sed -i.bak "/[[:space:]]$HOSTNAME_\(\.\|[[:space:]]\|$\)/d" /etc/hosts
+        edit /etc/hosts "/[[:space:]]$HOSTNAME_\(\.\|[[:space:]]\|$\)/d"
         printf '%s\n' "$hosts_line" >> /etc/hosts
         ok "/etc/hosts: $hosts_line"
     fi
@@ -196,7 +214,7 @@ step_hostname() {
     # the real address. The authoritative `$IP $HOSTNAME_` entry above is
     # enough to satisfy gethostbyname() callers like sendmail or Java apps.
     if grep -qE '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
-        sed -i.bak -E '/^127\.0\.1\.1[[:space:]]/d' /etc/hosts
+        edit /etc/hosts -E '/^127\.0\.1\.1[[:space:]]/d'
         ok "removed 127.0.1.1 placeholder from /etc/hosts"
     else
         skip "no 127.0.1.1 placeholder in /etc/hosts"
@@ -210,7 +228,7 @@ step_hostname() {
     if grep -qE '^127\.0\.0\.1[[:space:]]+.*localhost\.localdomain' /etc/hosts; then
         skip "/etc/hosts: 127.0.0.1 already maps to localhost.localdomain"
     elif grep -qE '^127\.0\.0\.1[[:space:]]' /etc/hosts; then
-        sed -i.bak -E 's|^(127\.0\.0\.1[[:space:]]+)|\1localhost.localdomain |' /etc/hosts
+        edit /etc/hosts -E 's|^(127\.0\.0\.1[[:space:]]+)|\1localhost.localdomain |'
         ok "/etc/hosts: added localhost.localdomain alias to 127.0.0.1"
     else
         printf '127.0.0.1 localhost.localdomain localhost\n' >> /etc/hosts
@@ -232,6 +250,7 @@ EOF
     if [[ -f "$iface_file" ]] && diff -q <(printf '%s\n' "$desired") "$iface_file" >/dev/null; then
         skip "drop-in $iface_file"
     else
+        backup "$iface_file"
         printf '%s\n' "$desired" > "$iface_file"
         ok "wrote $iface_file (active after next reboot or 'systemctl restart networking')"
     fi
@@ -242,7 +261,7 @@ EOF
     # iface definitions is undefined).
     local main_cfg=/etc/network/interfaces
     if [[ -f "$main_cfg" ]] && grep -qE "^[[:space:]]*(auto|allow-hotplug|iface)[[:space:]]+$INTERFACE([[:space:]]|$)" "$main_cfg"; then
-        sed -i.bak -E "/^[[:space:]]*(auto|allow-hotplug|iface)[[:space:]]+$INTERFACE([[:space:]]|$)/ s|^|# |" "$main_cfg"
+        edit "$main_cfg" -E "/^[[:space:]]*(auto|allow-hotplug|iface)[[:space:]]+$INTERFACE([[:space:]]|$)/ s|^|# |"
         ok "commented out leftover $INTERFACE entries in $main_cfg"
     else
         skip "no active $INTERFACE entries in $main_cfg"
@@ -287,6 +306,7 @@ EOF
     elif diff -q <(printf '%s\n' "$desired") /etc/resolv.conf >/dev/null 2>&1; then
         skip "DNS config"
     else
+        backup /etc/resolv.conf
         printf '%s\n' "$desired" > /etc/resolv.conf
         ok "wrote /etc/resolv.conf"
     fi
@@ -298,7 +318,7 @@ step_ssh() {
     if grep -qE "^[[:space:]]*PermitRootLogin[[:space:]]+$PERMIT_ROOT_LOGIN([[:space:]]|$)" "$cfg"; then
         skip "PermitRootLogin already $PERMIT_ROOT_LOGIN"
     else
-        sed -i.bak -E "s|^[[:space:]]*#?[[:space:]]*PermitRootLogin.*|PermitRootLogin $PERMIT_ROOT_LOGIN|" "$cfg"
+        edit "$cfg" -E "s|^[[:space:]]*#?[[:space:]]*PermitRootLogin.*|PermitRootLogin $PERMIT_ROOT_LOGIN|"
         grep -qE '^PermitRootLogin' "$cfg" || printf '\nPermitRootLogin %s\n' "$PERMIT_ROOT_LOGIN" >> "$cfg"
         systemctl reload ssh
         ok "PermitRootLogin $PERMIT_ROOT_LOGIN"
@@ -309,11 +329,11 @@ step_apt_sources() {
     step "APT sources (contrib non-free non-free-firmware)"
     local changed=0
     if [[ -f /etc/apt/sources.list ]] && grep -qE '^deb.*main non-free-firmware[[:space:]]*$' /etc/apt/sources.list; then
-        sed -i.bak 's/main non-free-firmware/main contrib non-free non-free-firmware/g' /etc/apt/sources.list
+        edit /etc/apt/sources.list 's/main non-free-firmware/main contrib non-free non-free-firmware/g'
         changed=1
     fi
     if [[ -f /etc/apt/sources.list.d/debian.sources ]] && grep -qE '^Components: main non-free-firmware[[:space:]]*$' /etc/apt/sources.list.d/debian.sources; then
-        sed -i.bak '/^Components:/ s/main non-free-firmware/main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+        edit /etc/apt/sources.list.d/debian.sources '/^Components:/ s/main non-free-firmware/main contrib non-free non-free-firmware/'
         changed=1
     fi
     if [[ "$changed" -eq 1 ]]; then
@@ -347,10 +367,12 @@ step_default_profile() {
         skip "profile already deployed (delete $marker to redeploy)"
         return
     fi
-    # Copy dotfiles and subdirs (note the /. to also copy hidden files)
-    cp -R "$src"/. /root/
-    # Don't ship the README to the host
-    rm -f /root/README.md
+    local file
+    while IFS= read -r file; do
+        cmp -s "$src/$file" "/root/$file" || backup "/root/$file"
+        mkdir -p "$(dirname "/root/$file")"
+        cp "$src/$file" "/root/$file"
+    done < <(cd "$src" && find . -type f ! -path ./README.md -printf '%P\n')
     date -Iseconds > "$marker"
     ok "deployed from $src"
 }
@@ -593,7 +615,7 @@ provision_disk() {
         err "$part: SAFETY ABORT — /etc/fstab mounts it at $other, not at $mount_point"
         return 1
     else
-        sed -i.bak "\|[[:space:]]${mount_point}[[:space:]]|d" /etc/fstab || return 1
+        edit /etc/fstab "\|[[:space:]]${mount_point}[[:space:]]|d" || return 1
         printf '%s\n' "$fstab_line" >> /etc/fstab || return 1
         ok "fstab entry: $part → $mount_point"
     fi

@@ -89,7 +89,7 @@ run_step() {
         load_script
         # Read by the sourced script
         # shellcheck disable=SC2034
-        WITH_DATA_DISK=1 DATA_DISK=$DISK DATA_FS=$FS DATA_MOUNT=$MOUNT
+        WITH_DATA_DISK=1 DATA_DISK=$DISK DATA_FS=$FS DATA_MOUNT=$MOUNT BACKUP_DIR=$DIR/backup
         step_data_disk 2>&1
     )
     # Short paths keep a failure readable

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# steps.test.sh — tests for the steps of debian-host/bootstrap.sh that edit
+# files of the host
+#
+# Usage (as root): tests/bootstrap/debian-host/steps.test.sh
+#
+# Needs: openssh-server, git
+# shellcheck source=tests/isolate.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../isolate.sh"
+
+SCRIPT="$REPO/bootstrap/debian-host/bootstrap.sh"
+
+# step NAME [VARIABLE=VALUE...]: runs one step of the script
+step() { run run_step "$@"; }
+run_step() {
+    local name=$1 setting
+    shift
+    # shellcheck source=/dev/null
+    source <(sed '/^main "\$@"$/d' "$SCRIPT")
+    for setting in HOSTNAME_=ci01 IP=10.31.42.10 CIDR=16 GATEWAY=10.31.0.1 \
+                   DNS=10.31.0.1 DOMAIN=example.com INTERFACE=eth0 \
+                   BOOTSTRAP_DIR="$REPO" "$@"; do
+        declare -g "$setting"
+    done
+    "$name"
+}
+
+# kept FILE: a copy of $WORK/before is in one of the backup folders
+kept() {
+    local copy
+    for copy in /var/backups/setup-debian-host/*"$1"; do
+        ! cmp -s "$WORK/before" "$copy" || return 0
+    done
+    return 1
+}
+
+test_replaced_files_are_kept() {
+    stub hostnamectl
+    mkdir -p /etc/network/interfaces.d
+    local name file
+    for name in hostname:/etc/hosts network:/etc/network/interfaces \
+                network:/etc/network/interfaces.d/eth0 dns:/etc/resolv.conf; do
+        file=${name#*:}
+        printf '127.0.1.1 ci01\nauto eth0\n# my own note\n' > "$WORK/before"
+        rm -f "$file"
+        cp "$WORK/before" "$file"
+        step "step_${name%:*}"
+        succeeds
+        check_not "$file was not edited" cmp "$WORK/before" "$file"
+        check "$file is lost" kept "$file"
+    done
+}
+
+test_profile_keeps_files_of_the_user() {
+    echo 'alias mine=true' > "$WORK/before"
+    cp "$WORK/before" /root/.bashrc
+    echo 'my notes' > /root/README.md
+    step step_default_profile
+    succeeds
+    check ".bashrc not deployed" cmp "$REPO/templates/default-profile/.bashrc" /root/.bashrc
+    check "colorscheme not deployed" test -f /root/.vim/colors/catppuccin_mocha.vim
+    check "old .bashrc is lost" kept /root/.bashrc
+    check "README.md is lost" grep -qx 'my notes' /root/README.md
+}
+
+test_second_run_makes_no_backup() {
+    step step_default_profile
+    rm /root/.profile-installed
+    step step_default_profile
+    succeeds
+    check_not "backup without a change" test -e /var/backups/setup-debian-host
+}
+
+run_tests
