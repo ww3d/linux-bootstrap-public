@@ -369,7 +369,14 @@ step_clone_bootstrap() {
         skip "$BOOTSTRAP_DIR already cloned"
         return
     fi
-    git clone --depth=1 "$BOOTSTRAP_REPO" "$BOOTSTRAP_DIR"
+    # Cloned next to it and moved: an interrupted clone would count as done
+    local tmp target
+    target=$(realpath -m "$BOOTSTRAP_DIR")
+    [[ -z "$(ls -A "$target" 2>/dev/null)" ]] || die "$target exists, but is not a clone"
+    tmp=$(mktemp -d "$target.XXXXXX")
+    git clone --depth=1 "$BOOTSTRAP_REPO" "$tmp/repo" || { rm -rf "$tmp"; die "cloning $BOOTSTRAP_REPO failed"; }
+    mv -T "$tmp/repo" "$target"
+    rmdir "$tmp"
     ok "cloned $BOOTSTRAP_REPO → $BOOTSTRAP_DIR"
 }
 
@@ -379,7 +386,7 @@ step_default_profile() {
     local marker=/root/.profile-installed
 
     if [[ ! -d "$src" ]]; then
-        err "$src not found — wrong repo path or repo layout changed"
+        err "$src not found — if $BOOTSTRAP_DIR is an interrupted clone, remove it and re-run"
         return 1
     fi
     if [[ -f "$marker" ]]; then

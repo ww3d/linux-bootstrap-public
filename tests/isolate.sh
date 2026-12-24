@@ -5,6 +5,7 @@
 # scripts write to is a copy or empty, and replaces the commands that would
 # reach the system or the network. The host never sees a change.
 set -euo pipefail
+set +h # stubs come and go, so look a command up every time
 
 [[ $EUID -eq 0 ]] || { echo "must run as root (mounts)" >&2; exit 1; }
 if [[ -z "${TEST_NS:-}" ]]; then

@@ -98,6 +98,39 @@ EOF
     check "wrong lines disabled" cmp "$WORK/expected" /etc/network/interfaces
 }
 
+test_interrupted_clone_is_repeated() {
+    local origin="$WORK/origin" target=/opt/linux-bootstrap
+    git init --quiet "$origin"
+    git -C "$origin" -c user.name=t -c user.email=t@example.com commit --quiet --allow-empty -m t
+    # The clone and the script get killed halfway, as by a power cut
+    # shellcheck disable=SC2016
+    stub git 'mkdir -p "${@: -1}/.git"; kill -KILL $PPID'
+    step step_clone_bootstrap BOOTSTRAP_DIR="$target" BOOTSTRAP_REPO="$origin"
+    fails
+    rm "$WORK/bin/git"
+    step step_clone_bootstrap BOOTSTRAP_DIR="$target" BOOTSTRAP_REPO="$origin"
+    succeeds
+    check "no complete clone" git -C "$target" rev-parse --verify HEAD
+    check "clone not readable for everyone" test "$(stat -c %a "$target")" = 755
+}
+
+test_failed_clone_leaves_nothing_behind() {
+    mkdir /opt/elsewhere
+    ln -s /opt/elsewhere /opt/linux-bootstrap
+    step step_clone_bootstrap BOOTSTRAP_DIR=/opt/linux-bootstrap BOOTSTRAP_REPO="$WORK/no-such-repo"
+    fails
+    check "leftovers in /opt" test "$(find /opt -mindepth 1 | wc -l)" -eq 2
+}
+
+test_foreign_folder_in_place_of_the_clone_is_kept() {
+    mkdir /opt/linux-bootstrap
+    echo mine > /opt/linux-bootstrap/notes
+    step step_clone_bootstrap BOOTSTRAP_DIR=/opt/linux-bootstrap BOOTSTRAP_REPO="$WORK/no-such-repo"
+    fails
+    says "is not a clone"
+    check "file is lost" test -f /opt/linux-bootstrap/notes
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed
