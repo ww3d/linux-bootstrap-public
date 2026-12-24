@@ -3,8 +3,8 @@
 # setup-debian-host.sh — Debian 13 (Trixie) post-install provisioning
 #
 # Usage:
-#   wget -qO /tmp/provision.sh https://raw.githubusercontent.com/ww3d/linux-bootstrap-public/main/bootstrap/debian-host/bootstrap.sh
-#   bash /tmp/provision.sh --hostname=ci01 --ip=10.31.42.10 --cidr=16 \
+#   wget -O /root/provision.sh https://raw.githubusercontent.com/ww3d/linux-bootstrap-public/main/bootstrap/debian-host/bootstrap.sh &&
+#   bash /root/provision.sh --hostname=ci01 --ip=10.31.42.10 --cidr=16 \
 #                          --gateway=10.31.0.1 --dns=10.31.0.1 \
 #                          --domain=internal.example.com \
 #                          --with-data-disk
