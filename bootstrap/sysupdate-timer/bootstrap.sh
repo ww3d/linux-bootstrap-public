@@ -41,14 +41,9 @@ readonly BOOT_DELAY="15min"    # first run after boot (interval mode only)
 # Maximum randomized delay added to each scheduled run
 readonly RANDOM_DELAY="30m"
 
-# Resolve repo root (two levels up from this script) and locate the payload.
-# With CDPATH set, cd would print the path as well.
-unset CDPATH
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly SCRIPT_DIR
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-readonly REPO_ROOT
-readonly SOURCE_SCRIPT="${REPO_ROOT}/scripts/${SCRIPT_NAME}"
+# The payload, seen from the repo root two levels up from this script
+SOURCE_SCRIPT="$(realpath -m "$(dirname "${BASH_SOURCE[0]}")/../../scripts/${SCRIPT_NAME}")"
+readonly SOURCE_SCRIPT
 
 # --- Output helpers ---------------------------------------------------------
 
@@ -88,7 +83,7 @@ fi
 # --- 1. Write the systemd service unit --------------------------------------
 
 log "Writing $DEST_SERVICE"
-cat > "$DEST_SERVICE" <<SERVICE_EOF
+install -o root -g root -m 0644 /dev/stdin "$DEST_SERVICE" <<SERVICE_EOF
 [Unit]
 Description=sysupdate (${SCHEDULE_DESC})
 Documentation=file://${DEST_SCRIPT}
@@ -107,13 +102,10 @@ PrivateTmp=true
 NoNewPrivileges=true
 SERVICE_EOF
 
-chown root:root "$DEST_SERVICE"
-chmod 644 "$DEST_SERVICE"
-
 # --- 2. Write the systemd timer unit ----------------------------------------
 
 log "Writing $DEST_TIMER (${SCHEDULE_DESC})"
-cat > "$DEST_TIMER" <<TIMER_EOF
+install -o root -g root -m 0644 /dev/stdin "$DEST_TIMER" <<TIMER_EOF
 [Unit]
 Description=Run sysupdate.service ${SCHEDULE_DESC}
 
@@ -126,9 +118,6 @@ Unit=sysupdate.service
 [Install]
 WantedBy=timers.target
 TIMER_EOF
-
-chown root:root "$DEST_TIMER"
-chmod 644 "$DEST_TIMER"
 
 # --- 3. Reload systemd and enable the timer ---------------------------------
 
