@@ -35,6 +35,23 @@ test_broken_package_does_not_stop_the_upgrade() {
     check "no upgrade" grep -q full-upgrade "$WORK/$CASE/apt"
 }
 
+test_other_users_cannot_block_the_updates() {
+    # /run/lock is writable for everyone, so any user can hold a lock there
+    exec 8>/run/lock/sysupdate.lock
+    flock --nonblock 8
+    run "$SCRIPT"
+    exec 8>&-
+    succeeds
+}
+
+test_second_run_at_the_same_time_is_refused() {
+    exec 8>/run/sysupdate.lock
+    flock --nonblock 8
+    run "$SCRIPT"
+    exec 8>&-
+    check "exit code $STATUS" test "$STATUS" -eq 75
+}
+
 test_undisturbed_run_succeeds() {
     run "$SCRIPT"
     succeeds

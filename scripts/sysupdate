@@ -25,7 +25,8 @@ APT_OPTS=(
 # Prevent overlapping runs (timer + manual invocation). Exit 75 = EX_TEMPFAIL
 # from sysexits.h: systemd marks the unit as failed but the cause is explicit
 # in the journal ("another run in progress") rather than masked behind exit 0.
-exec 9>/var/lock/sysupdate.lock
+# Not in /run/lock: everyone can write there, and so block the updates.
+exec 9>/run/sysupdate.lock
 flock -n 9 || { echo "Another sysupdate run is in progress, exiting." >&2; exit 75; }
 
 echo ">>> apt-get update"
