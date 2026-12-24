@@ -283,6 +283,45 @@ test_mount_point_that_breaks_fstab_is_refused() {
     check_not "touched the system" test -e "$WORK/$CASE/apt-called"
 }
 
+test_missing_apt_components_are_added() {
+    local before after components
+    after='main contrib non-free non-free-firmware'
+    for before in 'main' 'main non-free-firmware' 'main contrib non-free-firmware' \
+                  'non-free-firmware main' "$after"; do
+        printf 'Types: deb\nURIs: http://deb.debian.org/debian\nComponents: %s\n' "$before" \
+            > /etc/apt/sources.list.d/debian.sources
+        step step_apt_sources
+        succeeds
+        components=$(sed -n 's/^Components: //p' /etc/apt/sources.list.d/debian.sources)
+        check "'$before' became '$components'" test "$components" = "$after"
+    done
+    says "no Debian source lacks"
+}
+
+test_missing_apt_components_are_added_to_old_style_sources() {
+    local wanted='main contrib non-free non-free-firmware'
+    cat > /etc/apt/sources.list <<'EOF'
+deb http://deb.debian.org/debian trixie main
+deb [signed-by=/a.gpg]  http://security.debian.org\ttrixie-security  main non-free-firmware # note
+deb http://mirror.example.com/debian-trixie trixie main non-free-firmware
+deb https://repo.example.org/tool/debian trixie main
+# deb http://deb.debian.org/debian trixie main
+EOF
+    sed -i 's/\\t/\t/' /etc/apt/sources.list
+    step step_apt_sources
+    succeeds
+    check "wrong result: $(cat /etc/apt/sources.list)" cmp /etc/apt/sources.list - <<EOF
+deb http://deb.debian.org/debian trixie $wanted
+deb [signed-by=/a.gpg]  http://security.debian.org	trixie-security $wanted
+deb http://mirror.example.com/debian-trixie trixie $wanted
+deb https://repo.example.org/tool/debian trixie main
+# deb http://deb.debian.org/debian trixie main
+EOF
+    cp /etc/apt/sources.list "$WORK/before"
+    step step_apt_sources
+    check "second run changed it" cmp "$WORK/before" /etc/apt/sources.list
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed

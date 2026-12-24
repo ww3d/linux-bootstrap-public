@@ -369,20 +369,30 @@ step_ssh() {
 
 step_apt_sources() {
     step "APT sources (contrib non-free non-free-firmware)"
-    local changed=0
-    if [[ -f /etc/apt/sources.list ]] && grep -qE '^deb.*main non-free-firmware[[:space:]]*$' /etc/apt/sources.list; then
-        edit /etc/apt/sources.list 's/main non-free-firmware/main contrib non-free non-free-firmware/g'
+    local wanted="main contrib non-free non-free-firmware"
+    local space='[[:space:]]+' word='[^[:space:]]+'
+    local known='(main|contrib|non-free|non-free-firmware)'
+    local tail="$known($space$known)*[[:space:]]*(\#.*)?$"
+    # Other sources have no such components. Debian's own are on debian.org; only
+    # a mirror of Debian has non-free-firmware.
+    local list="/debian\.org|non-free-firmware/ {
+        /${space}main([[:space:]]|$)/ s#^(deb(-src)?($space\[[^]]*\])?$space$word$space$word)$space$tail#\1 $wanted#
+    }"
+    local sources="/${space}main([[:space:]]|$)/ s#^Components:[[:space:]]*$tail#Components: $wanted#"
+    local changed=0 file edits
+    for file in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do
+        edits=$list
+        [[ "$file" == *.sources ]] && edits=$sources
+        [[ -f "$file" ]] || continue
+        cmp -s "$file" <(sed -E "$edits" "$file") && continue
+        edit "$file" -E "$edits"
         changed=1
-    fi
-    if [[ -f /etc/apt/sources.list.d/debian.sources ]] && grep -qE '^Components: main non-free-firmware[[:space:]]*$' /etc/apt/sources.list.d/debian.sources; then
-        edit /etc/apt/sources.list.d/debian.sources '/^Components:/ s/main non-free-firmware/main contrib non-free non-free-firmware/'
-        changed=1
-    fi
+    done
     if [[ "$changed" -eq 1 ]]; then
         apt-get update >/dev/null
         ok "components added, apt cache refreshed"
     else
-        skip "components already include contrib + non-free"
+        skip "no Debian source lacks contrib or non-free"
     fi
 }
 
