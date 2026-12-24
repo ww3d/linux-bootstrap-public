@@ -343,6 +343,25 @@ detected_interface() {
     echo "$INTERFACE"
 }
 
+test_malformed_host_and_network_parameters_are_refused() {
+    stub apt-get "touch '$WORK/$CASE/apt-called'; exit 1"
+    local bad
+    # hostnamectl would silently turn "a b" into "ab"
+    for bad in '--hostname=a b' --hostname=ci_01 --hostname=-ci --ip=10.31.42 \
+               --ip=10.31.42.10/16 --ip=10.31.42.256 --gateway=10.31.0 --cidr=33 --cidr=/16; do
+        main_script "$bad"
+        fails
+        says "${bad%%=*} must be"
+    done
+    check_not "touched the system" test -e "$WORK/$CASE/apt-called"
+}
+
+test_well_formed_parameters_are_accepted() {
+    stub apt-get "touch '$WORK/$CASE/apt-called'; exit 1"
+    main_script --hostname=CI-01.lab --ip=192.168.0.255 --gateway=10.0.0.1 --cidr=8
+    check "refused" test -e "$WORK/$CASE/apt-called"
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed

@@ -143,6 +143,12 @@ parse_args() {
     [[ -z "$DOMAIN"    ]] && missing+=("--domain")
     [[ ${#missing[@]} -gt 0 ]] && die "missing required: ${missing[*]}"
 
+    local label='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
+    local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+    [[ "$HOSTNAME_" =~ ^$label(\.$label)*$ ]] || die "--hostname must be letters, digits and inner hyphens"
+    [[ "$IP" =~ ^$octet(\.$octet){3}$ ]] || die "--ip must be an IPv4 address without prefix length"
+    [[ "$GATEWAY" =~ ^$octet(\.$octet){3}$ ]] || die "--gateway must be an IPv4 address"
+    [[ "$CIDR" =~ ^([1-9]|[12][0-9]|3[0-2])$ ]] || die "--cidr must be a number from 1 to 32"
     [[ "$DATA_FS" =~ ^(xfs|ext4)$ ]] || die "--data-fs must be xfs or ext4"
     # It goes into /etc/fstab, where a space ends the field
     [[ "$DATA_MOUNT" =~ ^/[^[:space:]\\\|]+$ ]] \
