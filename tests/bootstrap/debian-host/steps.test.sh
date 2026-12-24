@@ -322,6 +322,13 @@ EOF
     check "second run changed it" cmp "$WORK/before" /etc/apt/sources.list
 }
 
+test_script_can_be_started_as_the_readme_says() {
+    # README: sudo bootstrap/<setup>/bootstrap.sh
+    run "$SCRIPT" --help
+    succeeds
+    says "--hostname"
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed
