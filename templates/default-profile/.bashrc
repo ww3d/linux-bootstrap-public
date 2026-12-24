@@ -45,11 +45,26 @@ shopt -s dirspell 2>/dev/null      # autocorrect dir names during completion (ba
 # ----------------------------------------------------------------------------
 # Prompt
 # ----------------------------------------------------------------------------
-if [ -x /usr/bin/tput ] && tput setaf 1 >&/dev/null; then
+# Modern terminals are matched by name as well: a server often lacks their
+# terminfo entry, and tput then knows no colors for them.
+color_prompt=
+case "$TERM" in
+    xterm-color|*-256color|alacritty|*kitty*|wezterm|foot|*ghostty*|tmux*|screen*)
+        color_prompt=yes
+        ;;
+    *)
+        if [ -x /usr/bin/tput ] && tput setaf 1 >&/dev/null; then
+            color_prompt=yes
+        fi
+        ;;
+esac
+
+if [ "$color_prompt" = yes ]; then
     PS1='${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 else
     PS1='${debian_chroot:+($debian_chroot)}\u@\h:\w\$ '
 fi
+unset color_prompt
 
 # Set window title to user@host:dir for terminals that support OSC 0
 case "$TERM" in
