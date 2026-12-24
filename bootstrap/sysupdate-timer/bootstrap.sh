@@ -63,6 +63,12 @@ die()  { printf '%s[x]%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2; exit 1; }
 command -v systemctl >/dev/null 2>&1 || die "systemctl not found - is this a systemd-based system?"
 [[ -f $SOURCE_SCRIPT ]] || die "Missing payload: $SOURCE_SCRIPT"
 
+# A masked unit is a link to /dev/null: writing to it would change the rights of
+# /dev/null, and replacing it would lift the lock of the administrator.
+for unit in "$DEST_SERVICE" "$DEST_TIMER"; do
+    [[ ! "$unit" -ef /dev/null ]] || die "$unit is masked - to install anyway: systemctl unmask ${unit##*/}"
+done
+
 # Optional: lint the payload if shellcheck is available
 if command -v shellcheck >/dev/null 2>&1; then
     log "Running shellcheck on $SOURCE_SCRIPT"
@@ -83,7 +89,9 @@ fi
 # --- 1. Write the systemd service unit --------------------------------------
 
 log "Writing $DEST_SERVICE"
-install -o root -g root -m 0644 /dev/stdin "$DEST_SERVICE" <<SERVICE_EOF
+# Not with install: on Ubuntu since 25.10 it cannot replace a file from
+# /dev/stdin (https://bugs.launchpad.net/bugs/2146464), so a second run would fail.
+cat > "$DEST_SERVICE" <<SERVICE_EOF
 [Unit]
 Description=sysupdate (${SCHEDULE_DESC})
 Documentation=file://${DEST_SCRIPT}
@@ -102,10 +110,13 @@ PrivateTmp=true
 NoNewPrivileges=true
 SERVICE_EOF
 
+chown root:root "$DEST_SERVICE"
+chmod 644 "$DEST_SERVICE"
+
 # --- 2. Write the systemd timer unit ----------------------------------------
 
 log "Writing $DEST_TIMER (${SCHEDULE_DESC})"
-install -o root -g root -m 0644 /dev/stdin "$DEST_TIMER" <<TIMER_EOF
+cat > "$DEST_TIMER" <<TIMER_EOF
 [Unit]
 Description=Run sysupdate.service ${SCHEDULE_DESC}
 
@@ -118,6 +129,9 @@ Unit=sysupdate.service
 [Install]
 WantedBy=timers.target
 TIMER_EOF
+
+chown root:root "$DEST_TIMER"
+chmod 644 "$DEST_TIMER"
 
 # --- 3. Reload systemd and enable the timer ---------------------------------
 
