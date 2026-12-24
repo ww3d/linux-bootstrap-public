@@ -257,6 +257,32 @@ test_path_of_plain_su_is_enough() {
     succeeds
 }
 
+test_interrupted_package_installation_is_finished_first() {
+    stub dpkg "[[ \"\$*\" != *'--configure -a' ]] || touch '$WORK/configured'"
+    stub apt-get "[[ -e '$WORK/configured' ]] || { echo 'E: dpkg was interrupted'; exit 100; }"
+    step step_packages
+    succeeds
+}
+
+test_package_with_missing_dependency_is_repaired() {
+    stub dpkg 'echo "dependency problems prevent configuration"; exit 1'
+    stub apt-get "[[ \"\$*\" != *--fix-broken* ]] || touch '$WORK/$CASE/fixed'
+        [[ -e '$WORK/$CASE/fixed' ]]"
+    step step_packages
+    succeeds
+}
+
+test_mount_point_that_breaks_fstab_is_refused() {
+    stub apt-get "touch '$WORK/$CASE/apt-called'; exit 1"
+    local mount
+    for mount in '/my data' data '/a|b' /; do
+        main_script --with-data-disk --data-mount="$mount"
+        fails
+        says "--data-mount must be"
+    done
+    check_not "touched the system" test -e "$WORK/$CASE/apt-called"
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed

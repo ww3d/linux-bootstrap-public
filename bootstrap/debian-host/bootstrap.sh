@@ -144,6 +144,9 @@ parse_args() {
     [[ ${#missing[@]} -gt 0 ]] && die "missing required: ${missing[*]}"
 
     [[ "$DATA_FS" =~ ^(xfs|ext4)$ ]] || die "--data-fs must be xfs or ext4"
+    # It goes into /etc/fstab, where a space ends the field
+    [[ "$DATA_MOUNT" =~ ^/[^[:space:]\\\|]+$ ]] \
+        || die "--data-mount must be an absolute path without spaces, backslashes or |"
     [[ "$PERMIT_ROOT_LOGIN" =~ ^(yes|prohibit-password|no)$ ]] \
         || die "--permit-root-login must be yes, prohibit-password, or no"
 
@@ -159,6 +162,11 @@ step_packages() {
     step "Core packages"
     local pkgs=(openssh-server vim-nox nano sudo wget ca-certificates systemd-timesyncd git unzip)
     [[ "$WITH_DATA_DISK" -eq 1 && "$DATA_FS" == "xfs" ]] && pkgs+=(xfsprogs)
+    # apt refuses to work after an installation that was cut off. What cannot be
+    # repaired here makes the installation below fail.
+    DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a >/dev/null \
+        || DEBIAN_FRONTEND=noninteractive apt-get --fix-broken install -y >/dev/null \
+        || err "some packages are still broken"
     DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" >/dev/null
     ok "installed: ${pkgs[*]}"
 }
