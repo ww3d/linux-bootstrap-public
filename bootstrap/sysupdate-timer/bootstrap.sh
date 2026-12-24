@@ -83,12 +83,7 @@ else
     SCHEDULE_DESC="on schedule '${SCHEDULE}'"
 fi
 
-# --- 1. Install the payload -------------------------------------------------
-
-log "Installing $SOURCE_SCRIPT -> $DEST_SCRIPT"
-install -o root -g root -m 0755 "$SOURCE_SCRIPT" "$DEST_SCRIPT"
-
-# --- 2. Write the systemd service unit --------------------------------------
+# --- 1. Write the systemd service unit --------------------------------------
 
 log "Writing $DEST_SERVICE"
 cat > "$DEST_SERVICE" <<SERVICE_EOF
@@ -113,7 +108,7 @@ SERVICE_EOF
 chown root:root "$DEST_SERVICE"
 chmod 644 "$DEST_SERVICE"
 
-# --- 3. Write the systemd timer unit ----------------------------------------
+# --- 2. Write the systemd timer unit ----------------------------------------
 
 log "Writing $DEST_TIMER (${SCHEDULE_DESC})"
 cat > "$DEST_TIMER" <<TIMER_EOF
@@ -133,13 +128,23 @@ TIMER_EOF
 chown root:root "$DEST_TIMER"
 chmod 644 "$DEST_TIMER"
 
-# --- 4. Reload systemd and activate the timer -------------------------------
+# --- 3. Reload systemd and enable the timer ---------------------------------
 
 log "Reloading systemd"
 systemctl daemon-reload
 
-log "Enabling and starting timer"
-systemctl enable --now sysupdate.timer
+log "Enabling timer"
+systemctl enable sysupdate.timer
+
+# --- 4. Install the payload and start the timer -----------------------------
+
+# After enabling: debian-host takes this file as the sign that the timer is set
+# up. Before starting: a due timer runs the script at once.
+log "Installing $SOURCE_SCRIPT -> $DEST_SCRIPT"
+install -o root -g root -m 0755 "$SOURCE_SCRIPT" "$DEST_SCRIPT"
+
+log "Starting timer"
+systemctl start sysupdate.timer
 
 # --- 5. Final status --------------------------------------------------------
 

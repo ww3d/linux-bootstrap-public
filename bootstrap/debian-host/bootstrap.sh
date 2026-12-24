@@ -425,12 +425,13 @@ step_powershell() {
 
 step_sysupdate() {
     step "sysupdate (linux-bootstrap timer)"
-    if [[ -x /usr/local/bin/sysupdate ]]; then
+    if [[ -x /usr/local/bin/sysupdate && -f /etc/systemd/system/sysupdate.timer ]]; then
         skip "sysupdate already installed"
         return
     fi
     local installer="$BOOTSTRAP_DIR/bootstrap/sysupdate-timer/bootstrap.sh"
     if [[ -x "$installer" ]]; then
+        backup /usr/local/bin/sysupdate
         "$installer"
         ok "sysupdate + timer installed"
     else

@@ -131,6 +131,51 @@ test_foreign_folder_in_place_of_the_clone_is_kept() {
     check "file is lost" test -f /opt/linux-bootstrap/notes
 }
 
+test_interrupted_timer_setup_is_repeated() {
+    # shellcheck disable=SC2016
+    stub systemctl '[[ "$1" != daemon-reload ]] || kill -KILL $PPID'
+    step step_sysupdate
+    fails
+    stub systemctl "echo \"\$*\" >> '$WORK/systemctl'"
+    step step_sysupdate
+    succeeds
+    check "timer not enabled" grep -qx 'enable sysupdate.timer' "$WORK/systemctl"
+    check "timer not started" grep -qx 'start sysupdate.timer' "$WORK/systemctl"
+    check "sysupdate not installed" test -x /usr/local/bin/sysupdate
+}
+
+test_sysupdate_linked_by_hand_still_gets_its_timer() {
+    ln -s "$REPO/scripts/sysupdate" /usr/local/bin/sysupdate
+    step step_sysupdate
+    succeeds
+    check "no timer" test -f /etc/systemd/system/sysupdate.timer
+}
+
+test_timer_starts_after_its_program_is_installed() {
+    # shellcheck disable=SC2016
+    stub systemctl '[[ "$1" != *start* && "$*" != *--now* ]] || [[ -x /usr/local/bin/sysupdate ]]'
+    step step_sysupdate
+    succeeds
+}
+
+test_own_sysupdate_of_the_user_is_kept() {
+    echo '# my own script' > "$WORK/before"
+    cp "$WORK/before" /usr/local/bin/sysupdate
+    chmod +x /usr/local/bin/sysupdate
+    step step_sysupdate
+    succeeds
+    check "own script is lost" kept /usr/local/bin/sysupdate
+}
+
+test_installed_timer_is_left_alone() {
+    step step_sysupdate
+    # An admin may have switched the timer off
+    stub systemctl 'exit 1'
+    step step_sysupdate
+    succeeds
+    says "already installed"
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed
