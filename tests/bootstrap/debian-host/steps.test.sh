@@ -25,6 +25,13 @@ run_step() {
     "$name"
 }
 
+# main_script [ARGUMENT...]: runs the whole script; callers stub apt-get to
+# fail, so it stops there at the latest
+main_script() {
+    run bash "$SCRIPT" --hostname=ci01 --ip=10.31.42.10 --cidr=16 --gateway=10.31.0.1 \
+        --dns=10.31.0.1 --domain=example.com --interface=eth0 "$@"
+}
+
 # kept FILE: a copy of $WORK/before is in one of the backup folders
 kept() {
     local copy
@@ -174,6 +181,80 @@ test_installed_timer_is_left_alone() {
     step step_sysupdate
     succeeds
     says "already installed"
+}
+
+# What a running ssh.service leaves behind and `sshd -T` needs
+running_sshd() {
+    ssh-keygen -A >/dev/null
+    mkdir /run/sshd
+}
+
+# effective_root_login: what sshd really uses
+effective_root_login() {
+    /usr/sbin/sshd -T | sed -n 's/^permitrootlogin //p'
+}
+
+test_root_login_setting_beats_other_config_files() {
+    running_sshd
+    echo 'PermitRootLogin yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf
+    printf 'PermitRootLogin yes\nMatch Address 10.9.0.0/16\n    PermitRootLogin no\n' >> /etc/ssh/sshd_config
+    cp /etc/ssh/sshd_config "$WORK/before"
+    step step_ssh PERMIT_ROOT_LOGIN=no
+    step step_ssh PERMIT_ROOT_LOGIN=prohibit-password
+    succeeds
+    check "sshd uses $(effective_root_login)" test "$(effective_root_login)" = without-password
+    check "own rules of the user changed" cmp "$WORK/before" <(tail -n +2 /etc/ssh/sshd_config)
+}
+
+test_root_login_setting_works_without_drop_ins() {
+    running_sshd
+    echo 'PermitRootLogin yes' > /etc/ssh/sshd_config
+    step step_ssh PERMIT_ROOT_LOGIN=no
+    succeeds
+    check "sshd uses $(effective_root_login)" test "$(effective_root_login)" = no
+}
+
+test_failed_ssh_reload_is_repeated() {
+    running_sshd
+    stub systemctl 'exit 1'
+    step step_ssh PERMIT_ROOT_LOGIN=no
+    fails
+    stub systemctl "echo \"\$*\" >> '$WORK/systemctl'"
+    step step_ssh PERMIT_ROOT_LOGIN=no
+    succeeds
+    check "not reloaded" grep -qx 'try-reload-or-restart ssh' "$WORK/systemctl"
+}
+
+test_second_run_at_the_same_time_is_refused() {
+    stub apt-get "touch '$WORK/$CASE/apt-called'; exit 1"
+    exec 8>/run/setup-debian-host.lock
+    flock --nonblock 8
+    main_script --skip-initial-sysupdate
+    exec 8>&-
+    fails
+    says "another run is in progress"
+    check_not "touched the system" test -e "$WORK/$CASE/apt-called"
+}
+
+test_strict_umask_of_the_caller_leaves_dns_config_readable() {
+    # apt resolves names as the user _apt
+    rm -f /etc/resolv.conf
+    umask 077
+    step step_dns
+    umask 022
+    succeeds
+    check "resolv.conf not readable for everyone" test "$(stat -c %a /etc/resolv.conf)" = 644
+}
+
+find_disk_tools() { command -v sfdisk && command -v wipefs; }
+
+test_path_of_plain_su_is_enough() {
+    # `su` without `-` keeps the PATH of a normal user
+    local path=$PATH
+    PATH="$WORK/bin:/usr/bin:/bin"
+    step find_disk_tools
+    PATH=$path
+    succeeds
 }
 
 test_second_run_makes_no_backup() {

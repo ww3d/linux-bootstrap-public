@@ -22,6 +22,11 @@
 # ==============================================================================
 set -euo pipefail
 
+# Do not depend on the shell of the caller: a strict umask would hide
+# /etc/resolv.conf from apt, and `su` without `-` leaves out the sbin folders.
+umask 022
+PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
+
 # ---------- Defaults -----------------------------------------------------------
 TIMEZONE="Europe/Berlin"
 INTERFACE=""
@@ -86,6 +91,12 @@ usage() { sed -n '2,/^# ===/p' "$0" | sed 's/^# \?//; $d'; exit 0; }
 
 require_root() {
     [[ $EUID -eq 0 ]] || die "must run as root"
+}
+
+# Two runs at once break each other's apt and clone steps
+require_single_run() {
+    exec 9>/run/setup-debian-host.lock
+    flock --nonblock 9 || die "another run is in progress"
 }
 
 setup_logging() {
@@ -333,15 +344,19 @@ EOF
 
 step_ssh() {
     step "SSH (PermitRootLogin $PERMIT_ROOT_LOGIN)"
+    # sshd takes the first value it reads, and Debian's sshd_config includes the
+    # drop-ins near its top. So the setting has to be the very first line.
     local cfg=/etc/ssh/sshd_config
-    if grep -qE "^[[:space:]]*PermitRootLogin[[:space:]]+$PERMIT_ROOT_LOGIN([[:space:]]|$)" "$cfg"; then
-        skip "PermitRootLogin already $PERMIT_ROOT_LOGIN"
+    local desired="PermitRootLogin $PERMIT_ROOT_LOGIN"
+    if [[ "$(head -n 1 "$cfg")" == "$desired" ]]; then
+        skip "$desired"
     else
-        edit "$cfg" -E "s|^[[:space:]]*#?[[:space:]]*PermitRootLogin.*|PermitRootLogin $PERMIT_ROOT_LOGIN|"
-        grep -qE '^PermitRootLogin' "$cfg" || printf '\nPermitRootLogin %s\n' "$PERMIT_ROOT_LOGIN" >> "$cfg"
-        systemctl reload ssh
-        ok "PermitRootLogin $PERMIT_ROOT_LOGIN"
+        # Replace the line of an earlier run, otherwise insert one
+        edit "$cfg" -e "1s/^PermitRootLogin .*/$desired/;t" -e "1i $desired"
+        ok "$desired"
     fi
+    # On every run: an earlier one may have stopped before this line
+    systemctl try-reload-or-restart ssh
 }
 
 step_apt_sources() {
@@ -700,6 +715,7 @@ main() {
     local original_args="$*"
     parse_args "$@"
     require_root
+    require_single_run
     setup_logging "$original_args"
 
     log "Provisioning $HOSTNAME_ ($IP/$CIDR via $INTERFACE)"
