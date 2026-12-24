@@ -33,7 +33,8 @@ new_case() {
     OUT=""
     local dir
     for dir in /etc /root /opt /run /usr/local/bin /var/log /var/backups; do
-        ! mountpoint -q "$dir" || umount "$dir"
+        # Recursive: a running host has mounts such as /run/lock below it
+        ! mountpoint -q "$dir" || umount --recursive "$dir"
         mkdir -p "$WORK/$CASE$dir" "$dir"
         [[ "$dir" != /etc ]] || cp -a /etc/. "$WORK/$CASE/etc"
         mount --bind "$WORK/$CASE$dir" "$dir"
@@ -45,6 +46,12 @@ new_case() {
     stub apt-get
     stub dpkg
     PATH="$WORK/bin:${PATH#"$WORK/bin:"}"
+}
+
+# load_script FILE: defines the functions of a script without running it
+load_script() {
+    # shellcheck source=/dev/null
+    source <(sed '/^main "\$@"$/d' "$1")
 }
 
 # run COMMAND...: collects output in OUT and the exit code in STATUS

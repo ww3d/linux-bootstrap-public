@@ -44,7 +44,6 @@ test_foreign_host_key_of_an_earlier_run_is_replaced() {
 }
 
 test_known_hosts_without_final_newline_keeps_its_last_line() {
-    stub ssh-keyscan 'echo "github.com ssh-ed25519 AAAAsomething"'
     mkdir /root/.ssh
     printf 'nas ssh-ed25519 AAAAmine' > /root/.ssh/known_hosts
     deploy_key
@@ -53,7 +52,6 @@ test_known_hosts_without_final_newline_keeps_its_last_line() {
 }
 
 test_config_below_a_damaged_block_is_kept() {
-    stub ssh-keyscan 'echo "github.com ssh-ed25519 AAAAsomething"'
     deploy_key
     sed -i '/^# <<< linux-bootstrap/d' /root/.ssh/config
     printf '\nHost nas\n    User me\n' >> /root/.ssh/config

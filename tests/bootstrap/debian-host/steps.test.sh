@@ -15,8 +15,7 @@ step() { run run_step "$@"; }
 run_step() {
     local name=$1 setting
     shift
-    # shellcheck source=/dev/null
-    source <(sed '/^main "\$@"$/d' "$SCRIPT")
+    load_script "$SCRIPT"
     for setting in HOSTNAME_=ci01 IP=10.31.42.10 CIDR=16 GATEWAY=10.31.0.1 \
                    DNS=10.31.0.1 DOMAIN=example.com INTERFACE=eth0 \
                    BOOTSTRAP_DIR="$REPO" "$@"; do
@@ -336,8 +335,7 @@ test_interface_of_a_container_is_detected_by_its_plain_name() {
 }
 
 detected_interface() {
-    # shellcheck source=/dev/null
-    source <(sed '/^main "\$@"$/d' "$SCRIPT")
+    load_script "$SCRIPT"
     parse_args --hostname=ci01 --ip=10.31.42.10 --cidr=16 --gateway=10.31.0.1 \
         --dns=10.31.0.1 --domain=example.com
     echo "$INTERFACE"
