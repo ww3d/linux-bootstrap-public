@@ -17,6 +17,11 @@ fi
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+# A copy, because the repo itself disappears below the empty /opt or /root when
+# it is cloned there
+mkdir "$WORK/repo"
+cp -a "$REPO"/{bootstrap,scripts,templates,tests} "$WORK/repo"
+REPO="$WORK/repo"
 FAILED=0
 PASSED=0
 
@@ -33,8 +38,9 @@ new_case() {
     OUT=""
     local dir
     for dir in /etc /root /opt /run /usr/local/bin /var/log /var/backups; do
-        # Recursive: a running host has mounts such as /run/lock below it
-        ! mountpoint -q "$dir" || umount --recursive "$dir"
+        # Recursive: a running host has mounts such as /run/lock below it.
+        # Lazy: the test may have been started from inside the folder.
+        ! mountpoint -q "$dir" || umount --recursive --lazy "$dir"
         mkdir -p "$WORK/$CASE$dir" "$dir"
         [[ "$dir" != /etc ]] || cp -a /etc/. "$WORK/$CASE/etc"
         mount --bind "$WORK/$CASE$dir" "$dir"

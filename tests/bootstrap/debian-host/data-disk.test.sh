@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # data-disk.test.sh — tests for the data disk step of debian-host/bootstrap.sh
 #
-# Usage (as root): tests/bootstrap/debian-host/data-disk.test.sh
+# Usage (as root): tests/bootstrap/debian-host/data-disk.test.sh [bootstrap.sh]
 #
 # Needs: xfsprogs, e2fsprogs, lvm2, cryptsetup-bin, fdisk, parted
 #
@@ -11,7 +11,9 @@
 # shellcheck source=tests/isolate.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../isolate.sh"
 
-SCRIPT="$REPO/bootstrap/debian-host/bootstrap.sh"
+# A copy, because the original may be in a folder that is hidden from the test
+SCRIPT="$WORK/bootstrap.sh"
+cp -- "${1:-$REPO/bootstrap/debian-host/bootstrap.sh}" "$SCRIPT"
 export BLKID_FILE="$WORK/blkid.tab"
 LOOPS=()
 
