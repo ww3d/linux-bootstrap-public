@@ -29,7 +29,10 @@ exec 9>/var/lock/sysupdate.lock
 flock -n 9 || { echo "Another sysupdate run is in progress, exiting." >&2; exit 75; }
 
 echo ">>> apt-get update"
-apt-get update
+# Without the option, apt-get only warns when it cannot reach a source. The
+# upgrade still runs, so one broken source does not hold back the others.
+lists_ok=1
+apt-get update --error-on=any || lists_ok=0
 
 echo ">>> apt-get full-upgrade"
 apt-get "${APT_OPTS[@]}" full-upgrade
@@ -47,6 +50,11 @@ apt-get clean
 if [[ -f /run/reboot-required ]]; then
     echo ">>> REBOOT REQUIRED"
     [[ -f /run/reboot-required.pkgs ]] && cat /run/reboot-required.pkgs
+fi
+
+if [[ "$lists_ok" -eq 0 ]]; then
+    echo ">>> sysupdate incomplete: some package lists could not be fetched" >&2
+    exit 1
 fi
 
 echo ">>> sysupdate completed successfully"

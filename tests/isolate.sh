@@ -38,6 +38,7 @@ new_case() {
         [[ "$dir" != /etc ]] || cp -a /etc/. "$WORK/$CASE/etc"
         mount --bind "$WORK/$CASE$dir" "$dir"
     done
+    mkdir -m 1777 /run/lock
     rm -rf "${WORK:?}/bin"
     mkdir "$WORK/bin"
     stub systemctl

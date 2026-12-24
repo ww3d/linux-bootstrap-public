@@ -762,8 +762,9 @@ main() {
     step_default_profile
     step_powershell
     step_sysupdate
-    step_initial_sysupdate
     step_data_disk
+    # Last: it fails if any package source is down, which must not stop the rest
+    step_initial_sysupdate
 
     printf '\n%b\n' "${GRN}=== provisioning complete ===${RST}"
     log "Reboot recommended to apply hostname and network changes:"
