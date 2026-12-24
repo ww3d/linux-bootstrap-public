@@ -269,7 +269,18 @@ EOF
     # iface definitions is undefined).
     local main_cfg=/etc/network/interfaces
     if [[ -f "$main_cfg" ]] && grep -qE "^[[:space:]]*(auto|allow-hotplug|iface)[[:space:]]+$INTERFACE([[:space:]]|$)" "$main_cfg"; then
-        edit "$main_cfg" -E "/^[[:space:]]*(auto|allow-hotplug|iface)[[:space:]]+$INTERFACE([[:space:]]|$)/ s|^|# |"
+        # Together with the option lines below `iface`: left alone, ifupdown would
+        # read them as options of the interface above.
+        backup "$main_cfg"
+        cp -p "$main_cfg" "$main_cfg.new"
+        awk -v dev="$INTERFACE" '
+            $1 ~ /^(auto|allow-.+|iface|mapping|rename|source|source-directory|no-auto-down|no-scripts)$/ {
+                ours = $1 ~ /^(auto|allow-hotplug|iface)$/ && $2 == dev
+            }
+            ours && $1 ~ /^[^#]/ { print "# " $0; next }
+            { print }
+        ' "$main_cfg" > "$main_cfg.new"
+        mv "$main_cfg.new" "$main_cfg"
         ok "commented out leftover $INTERFACE entries in $main_cfg"
     else
         skip "no active $INTERFACE entries in $main_cfg"

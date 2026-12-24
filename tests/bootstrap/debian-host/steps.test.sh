@@ -73,6 +73,31 @@ test_hosts_without_final_newline_keeps_its_last_line() {
     check "entry missing" grep -qx '10.31.42.10 ci01.example.com ci01' /etc/hosts
 }
 
+test_static_config_of_the_installer_is_disabled_as_a_whole() {
+    mkdir -p /etc/network/interfaces.d
+    cat > /etc/network/interfaces <<'EOF'
+source /etc/network/interfaces.d/*
+
+auto eth1
+iface eth1 inet static
+    address 192.168.7.5/24
+
+# The primary network interface
+allow-hotplug eth0
+iface eth0 inet static
+    address 10.31.99.5/16
+    gateway 10.31.0.1
+
+auto eth2
+iface eth2 inet dhcp
+    metric 200
+EOF
+    sed -E '/eth0|10\.31\./ s/^/# /' /etc/network/interfaces > "$WORK/expected"
+    step step_network
+    succeeds
+    check "wrong lines disabled" cmp "$WORK/expected" /etc/network/interfaces
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed
