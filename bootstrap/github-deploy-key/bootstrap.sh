@@ -165,7 +165,10 @@ if [[ -f $SSH_CONFIG ]]; then
             $0 == b { in_block = 1; next }
             $0 == e { in_block = 0; next }
             !in_block { print }
-        ' "$SSH_CONFIG")"
+            END { exit in_block }
+        ' "$SSH_CONFIG")" || die "The managed block in ${SSH_CONFIG} has no end marker.
+    Everything below it would be lost. Put this line back after the block and
+    re-run: ${BLOCK_END}"
         # Refuse to replace if a stray, unmanaged `Host github.com` survives
         # next to our markers - keeping both would silently keep the foreign
         # entry alive after the rewrite.

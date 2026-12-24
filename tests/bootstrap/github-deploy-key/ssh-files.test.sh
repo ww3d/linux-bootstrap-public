@@ -52,4 +52,31 @@ test_known_hosts_without_final_newline_keeps_its_last_line() {
     check "last line damaged" grep -qx 'nas ssh-ed25519 AAAAmine' /root/.ssh/known_hosts
 }
 
+test_config_below_a_damaged_block_is_kept() {
+    stub ssh-keyscan 'echo "github.com ssh-ed25519 AAAAsomething"'
+    deploy_key
+    sed -i '/^# <<< linux-bootstrap/d' /root/.ssh/config
+    printf '\nHost nas\n    User me\n' >> /root/.ssh/config
+    cp /root/.ssh/config "$WORK/before"
+    deploy_key
+    fails
+    says "end marker"
+    check "config changed" cmp "$WORK/before" /root/.ssh/config
+}
+
+test_second_run_keeps_config_around_the_block() {
+    mkdir /root/.ssh
+    printf 'Host above\n    User me\n' > /root/.ssh/config
+    deploy_key
+    printf '\nHost below\n    User me\n' >> /root/.ssh/config
+    deploy_key
+    succeeds
+    check "entry above is lost" grep -qx 'Host above' /root/.ssh/config
+    check "entry below is lost" grep -qx 'Host below' /root/.ssh/config
+    check "not exactly one block" test "$(grep -c '^Host github.com$' /root/.ssh/config)" -eq 1
+    cp /root/.ssh/config "$WORK/before"
+    deploy_key
+    check "third run changed the config" cmp "$WORK/before" /root/.ssh/config
+}
+
 run_tests
