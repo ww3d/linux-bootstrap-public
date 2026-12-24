@@ -329,6 +329,20 @@ test_script_can_be_started_as_the_readme_says() {
     says "--hostname"
 }
 
+test_interface_of_a_container_is_detected_by_its_plain_name() {
+    stub ip 'echo "1: lo: <LOOPBACK,UP>"; echo "2: eth0@if5: <BROADCAST,UP>"'
+    run detected_interface
+    check "detected $OUT" test "$OUT" = eth0
+}
+
+detected_interface() {
+    # shellcheck source=/dev/null
+    source <(sed '/^main "\$@"$/d' "$SCRIPT")
+    parse_args --hostname=ci01 --ip=10.31.42.10 --cidr=16 --gateway=10.31.0.1 \
+        --dns=10.31.0.1 --domain=example.com
+    echo "$INTERFACE"
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed

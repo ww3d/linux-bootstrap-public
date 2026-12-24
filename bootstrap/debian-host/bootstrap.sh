@@ -151,7 +151,8 @@ parse_args() {
         || die "--permit-root-login must be yes, prohibit-password, or no"
 
     if [[ -z "$INTERFACE" ]]; then
-        INTERFACE=$(ip -o link show | awk -F': ' '$2 != "lo" {print $2; exit}')
+        # Containers and VLANs show up as eth0@if5; the name ends at the @
+        INTERFACE=$(ip -o link show | awk -F'[:@] *' '$2 != "lo" {print $2; exit}')
         [[ -n "$INTERFACE" ]] || die "could not auto-detect network interface"
     fi
 }
