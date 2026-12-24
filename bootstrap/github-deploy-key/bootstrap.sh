@@ -11,7 +11,7 @@
 # What it does:
 #   1. Generate /root/.ssh/linux-bootstrap_ed25519 (empty passphrase, on purpose)
 #   2. Insert a marker-delimited `Host github.com` block into /root/.ssh/config
-#   3. Pin github.com host keys in /root/.ssh/known_hosts via ssh-keyscan
+#   3. Pin github.com host keys in /root/.ssh/known_hosts
 #   4. Pause and print the public key for manual registration on GitHub
 #   5. Verify authentication via `ssh -T git@github.com`
 #
@@ -36,6 +36,13 @@ readonly BLOCK_END="# <<< linux-bootstrap deploy key <<<"
 readonly GITHUB_HOST="github.com"
 readonly EXPECTED_GREETING="successfully authenticated"
 
+# Published by GitHub. Asking the network with ssh-keyscan instead would trust
+# whoever answers.
+# https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+readonly GITHUB_HOST_KEYS="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk="
+
 # --- Output helpers ---------------------------------------------------------
 
 if [[ -t 1 ]]; then
@@ -54,7 +61,7 @@ die()  { printf '%s[x]%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "Must run as root (try: sudo $0)"
 [[ -t 0 ]] || die "This script needs an interactive terminal - it pauses for input"
 
-for tool in ssh ssh-keygen ssh-keyscan; do
+for tool in ssh ssh-keygen; do
     command -v "$tool" >/dev/null 2>&1 \
         || die "$tool not found - install openssh-client and retry"
 done
@@ -118,13 +125,20 @@ chmod 0644 "${KEY_PATH}.pub"
 touch "$KNOWN_HOSTS"
 chmod 0644 "$KNOWN_HOSTS"
 
-if ssh-keygen -F "$GITHUB_HOST" -f "$KNOWN_HOSTS" >/dev/null 2>&1; then
+# Keys from another source, e.g. an old ssh-keyscan, are replaced
+pinned="$(ssh-keygen -F "$GITHUB_HOST" -f "$KNOWN_HOSTS" | awk '!/^#/ { print $2, $3 }' | sort || true)"
+if [[ $pinned == "$(awk '{ print $2, $3 }' <<<"$GITHUB_HOST_KEYS" | sort)" ]]; then
     log "github.com host keys already in $KNOWN_HOSTS"
 else
-    log "Fetching github.com host keys via ssh-keyscan"
-    SCAN_OUTPUT="$(ssh-keyscan -T 10 -t rsa,ecdsa,ed25519 "$GITHUB_HOST" 2>/dev/null)"
-    [[ -n $SCAN_OUTPUT ]] || die "ssh-keyscan returned no host keys for $GITHUB_HOST"
-    printf '%s\n' "$SCAN_OUTPUT" >> "$KNOWN_HOSTS"
+    log "Pinning the github.com host keys"
+    if [[ -n $pinned ]]; then
+        warn "Replacing other github.com host keys, old file kept as ${KNOWN_HOSTS}.old"
+        ssh-keygen -R "$GITHUB_HOST" -f "$KNOWN_HOSTS"
+    fi
+    if [[ -s $KNOWN_HOSTS && -n "$(tail -c 1 "$KNOWN_HOSTS")" ]]; then
+        printf '\n' >> "$KNOWN_HOSTS"
+    fi
+    printf '%s\n' "$GITHUB_HOST_KEYS" >> "$KNOWN_HOSTS"
 fi
 
 # --- 4. Manage the /root/.ssh/config block ----------------------------------
