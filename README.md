@@ -49,6 +49,7 @@ Two patterns depending on what you want from the repo.
 
 ```sh
 git clone https://github.com/ww3d/linux-bootstrap-public.git ~/linux-bootstrap
+mkdir -p ~/.local/bin
 ln -s ~/linux-bootstrap/scripts/<name> ~/.local/bin/<name>
 ```
 
