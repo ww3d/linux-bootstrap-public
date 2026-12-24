@@ -34,6 +34,14 @@ echo ">>> apt-get update"
 lists_ok=1
 apt-get update --error-on=any || lists_ok=0
 
+# apt refuses every upgrade after one that was cut off, e.g. by a power loss.
+# A package that stays broken must not stop the upgrade, which may bring the fix.
+# dpkg wants the sbin folders, which `su` without `-` leaves out.
+echo ">>> dpkg --configure -a"
+PATH="$PATH:/usr/sbin:/sbin" dpkg --force-confdef --force-confold --configure -a \
+    || apt-get "${APT_OPTS[@]}" --fix-broken install \
+    || echo ">>> some packages are still broken" >&2
+
 echo ">>> apt-get full-upgrade"
 apt-get "${APT_OPTS[@]}" full-upgrade
 

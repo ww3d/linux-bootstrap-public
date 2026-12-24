@@ -18,6 +18,23 @@ test_missing_package_lists_are_an_error() {
     check "upgrade left out" grep -q full-upgrade "$WORK/$CASE/apt"
 }
 
+test_interrupted_upgrade_is_finished_first() {
+    stub dpkg "[[ \"\$*\" != *'--configure -a' ]] || touch '$WORK/$CASE/configured'"
+    stub apt-get "[[ \"\$*\" != *full-upgrade* || -e '$WORK/$CASE/configured' ]]"
+    run "$SCRIPT"
+    succeeds
+}
+
+test_broken_package_does_not_stop_the_upgrade() {
+    stub dpkg 'exit 1'
+    stub apt-get "echo \"\$*\" >> '$WORK/$CASE/apt'; [[ \"\$*\" != *--fix-broken* ]]"
+    run "$SCRIPT"
+    succeeds
+    says "still broken"
+    check "no repair" grep -q -- '--fix-broken install' "$WORK/$CASE/apt"
+    check "no upgrade" grep -q full-upgrade "$WORK/$CASE/apt"
+}
+
 test_undisturbed_run_succeeds() {
     run "$SCRIPT"
     succeeds

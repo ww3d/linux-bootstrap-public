@@ -43,6 +43,7 @@ new_case() {
     mkdir "$WORK/bin"
     stub systemctl
     stub apt-get
+    stub dpkg
     PATH="$WORK/bin:${PATH#"$WORK/bin:"}"
 }
 
