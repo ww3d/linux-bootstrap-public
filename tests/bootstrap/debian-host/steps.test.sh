@@ -63,6 +63,16 @@ test_profile_keeps_files_of_the_user() {
     check "README.md is lost" grep -qx 'my notes' /root/README.md
 }
 
+test_hosts_without_final_newline_keeps_its_last_line() {
+    stub hostnamectl
+    rm /etc/hosts
+    printf '127.0.0.1 localhost\n10.0.0.8 nas' > /etc/hosts
+    step step_hostname
+    succeeds
+    check "last line damaged" grep -qx '10.0.0.8 nas' /etc/hosts
+    check "entry missing" grep -qx '10.31.42.10 ci01.example.com ci01' /etc/hosts
+}
+
 test_second_run_makes_no_backup() {
     step step_default_profile
     rm /root/.profile-installed

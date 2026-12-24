@@ -74,6 +74,14 @@ edit() {
     backup "$file" && sed -i "$@" "$file"
 }
 
+# append_line FILE LINE: without a final newline in FILE, its last line and the
+# new one would end up as one
+append_line() {
+    backup "$1" || return 1
+    if [[ -s "$1" && -n "$(tail -c 1 "$1")" ]]; then printf '\n' >> "$1"; fi
+    printf '%s\n' "$2" >> "$1"
+}
+
 usage() { sed -n '2,/^# ===/p' "$0" | sed 's/^# \?//; $d'; exit 0; }
 
 require_root() {
@@ -204,7 +212,7 @@ step_hostname() {
     else
         # Remove any previous line for this hostname, then append
         edit /etc/hosts "/[[:space:]]$HOSTNAME_\(\.\|[[:space:]]\|$\)/d"
-        printf '%s\n' "$hosts_line" >> /etc/hosts
+        append_line /etc/hosts "$hosts_line"
         ok "/etc/hosts: $hosts_line"
     fi
 
@@ -231,7 +239,7 @@ step_hostname() {
         edit /etc/hosts -E 's|^(127\.0\.0\.1[[:space:]]+)|\1localhost.localdomain |'
         ok "/etc/hosts: added localhost.localdomain alias to 127.0.0.1"
     else
-        printf '127.0.0.1 localhost.localdomain localhost\n' >> /etc/hosts
+        append_line /etc/hosts "127.0.0.1 localhost.localdomain localhost"
         ok "/etc/hosts: added 127.0.0.1 localhost.localdomain localhost"
     fi
 }
@@ -616,7 +624,7 @@ provision_disk() {
         return 1
     else
         edit /etc/fstab "\|[[:space:]]${mount_point}[[:space:]]|d" || return 1
-        printf '%s\n' "$fstab_line" >> /etc/fstab || return 1
+        append_line /etc/fstab "$fstab_line" || return 1
         ok "fstab entry: $part → $mount_point"
     fi
 

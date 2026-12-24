@@ -285,6 +285,16 @@ test_stale_fstab_entry_of_mounted_disk_is_replaced() {
     cmp /etc/fstab "$DIR/fstab" || ERRORS+=("fstab entry not replaced")
 }
 
+test_fstab_without_final_newline_keeps_its_last_line() {
+    new_case fstab_without_final_newline_keeps_its_last_line 400M xfs
+    printf 'UUID=0000-0000 /boot/efi vfat umask=0077 0 1' > /etc/fstab
+    attach
+    run_step
+    says_not "✗"
+    mounted
+    grep -qx 'UUID=0000-0000 /boot/efi vfat umask=0077 0 1' /etc/fstab || ERRORS+=("last line damaged")
+}
+
 test_fstab_entry_for_other_mount_point_is_refused() {
     new_case fstab_entry_for_other_mount_point_is_refused 64M ext4
     attach_ext4_partition
