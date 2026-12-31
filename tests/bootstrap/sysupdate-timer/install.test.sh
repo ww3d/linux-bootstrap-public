@@ -28,6 +28,21 @@ test_second_run_works_with_the_install_of_ubuntu() {
     check "timer not written" grep -q OnUnitActiveSec /etc/systemd/system/sysupdate.timer
 }
 
+test_link_to_the_repo_is_replaced_with_the_install_of_ubuntu() {
+    # Like uutils coreutils: refuses to replace a link to the source
+    # shellcheck disable=SC2016
+    stub install '[[ ! "${@: -2:1}" -ef "${@: -1}" ]] || { echo "install: are the same file" >&2; exit 1; }
+        exec /usr/bin/install "$@"'
+    mkdir -p /etc/systemd/system
+    ln -s "$REPO/scripts/sysupdate" /usr/local/bin/sysupdate
+    run "$REPO/bootstrap/sysupdate-timer/bootstrap.sh"
+    succeeds
+    check_not "still a link" test -L /usr/local/bin/sysupdate
+    check "sysupdate not installed" test -x /usr/local/bin/sysupdate
+    check "repo file changed" cmp "$REPO/scripts/sysupdate" /usr/local/bin/sysupdate
+    check "leftovers" test "$(ls /usr/local/bin)" = sysupdate
+}
+
 test_masked_unit_stays_masked() {
     # /dev is the one of the host
     stub chown

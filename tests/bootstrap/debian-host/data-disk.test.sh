@@ -165,6 +165,21 @@ test_first_partition_is_found_for_every_kind_of_disk() {
     [[ "$OUT" == $'/dev/sdz1\n/dev/mmcblk9p1\n/dev/nvme9n1p1' ]] || ERRORS+=("wrong partitions")
 }
 
+test_system_disk_with_btrfs_subvolume_is_no_data_disk() {
+    # Like the real ones: findmnt adds the subvolume unless told not to (-v),
+    # and lsblk does not know a device of that name
+    # shellcheck disable=SC2016
+    stub findmnt '[[ "$1" == -*v* ]] && echo /dev/sda2 || echo "/dev/sda2[/@rootfs]"'
+    # shellcheck disable=SC2016
+    stub lsblk 'case "$*" in
+        "-nd "*) printf "sda disk\nsdb disk\nsr0 rom\n" ;;
+        *" /dev/sda2") printf "sda2 part\nsda disk\n" ;;
+        *) exit 32 ;;
+    esac'
+    OUT=$(load_script "$SCRIPT"; get_data_disks)
+    [[ "$OUT" == /dev/sdb ]] || ERRORS+=("wrong data disks")
+}
+
 test_filesystem_on_whole_disk_is_refused() {
     new_disk 64M ext4
     mkfs.ext4 -q "$IMAGE"

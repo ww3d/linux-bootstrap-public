@@ -146,7 +146,10 @@ systemctl enable sysupdate.timer
 # After enabling: debian-host takes this file as the sign that the timer is set
 # up. Before starting: a due timer runs the script at once.
 log "Installing $SOURCE_SCRIPT -> $DEST_SCRIPT"
-install -o root -g root -m 0755 "$SOURCE_SCRIPT" "$DEST_SCRIPT"
+# Not directly: if the destination is a link to the source, install on Ubuntu
+# 26.04 refuses with "are the same file".
+install -o root -g root -m 0755 "$SOURCE_SCRIPT" "$DEST_SCRIPT.new"
+mv -fT "$DEST_SCRIPT.new" "$DEST_SCRIPT"
 
 log "Starting timer"
 systemctl start sysupdate.timer

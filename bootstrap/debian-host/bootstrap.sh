@@ -503,8 +503,10 @@ get_data_disks() {
     fi
     # Find disks that the root filesystem lives on. NOTE: -l (list) is critical;
     # without it, lsblk -s emits tree characters (└─) that corrupt awk parsing.
+    # findmnt -v leaves out the btrfs subvolume (/dev/sda2[/@rootfs]), which
+    # lsblk cannot read.
     local root_disks
-    root_disks=$(lsblk -nslo NAME,TYPE "$(findmnt -no SOURCE /)" 2>/dev/null \
+    root_disks=$(lsblk -nslo NAME,TYPE "$(findmnt -nvo SOURCE /)" 2>/dev/null \
                  | awk '$2 == "disk" {print "/dev/" $1}') || true
     # All physical disks minus root disks
     lsblk -nd -o NAME,TYPE | awk '$2 == "disk" {print "/dev/" $1}' | grep -vxF -- "$root_disks"
