@@ -180,6 +180,26 @@ test_system_disk_with_btrfs_subvolume_is_no_data_disk() {
     [[ "$OUT" == /dev/sdb ]] || ERRORS+=("wrong data disks")
 }
 
+test_emmc_boot_areas_are_left_out() {
+    # The kernel lists the boot areas as disks of their own
+    # shellcheck disable=SC2016
+    stub lsblk '[[ "$1" != -*s* ]] || exit 0 # the system disk is none of them
+        printf "%s disk\n" mmcblk0boot0 mmcblk0boot1 mmcblk0 sdb'
+    run plan_disks
+    succeeds
+    [[ "$(grep ^PLAN <<<"$OUT")" == $'PLAN /dev/mmcblk0 /data\nPLAN /dev/sdb /data2' ]] || ERRORS+=("wrong plan")
+}
+# Only prints which disk would go where: a search must never reach real disks
+plan_disks() {
+    load_script "$SCRIPT"
+    # Called by the sourced script
+    # shellcheck disable=SC2317
+    provision_disk() { echo "PLAN $1 $2"; }
+    # shellcheck disable=SC2034
+    WITH_DATA_DISK=1 DATA_DISK="" DATA_MOUNT=/data
+    step_data_disk
+}
+
 test_filesystem_on_whole_disk_is_refused() {
     new_disk 64M ext4
     mkfs.ext4 -q "$IMAGE"

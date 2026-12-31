@@ -508,8 +508,10 @@ get_data_disks() {
     local root_disks
     root_disks=$(lsblk -nslo NAME,TYPE "$(findmnt -nvo SOURCE /)" 2>/dev/null \
                  | awk '$2 == "disk" {print "/dev/" $1}') || true
-    # All physical disks minus root disks
-    lsblk -nd -o NAME,TYPE | awk '$2 == "disk" {print "/dev/" $1}' | grep -vxF -- "$root_disks"
+    # All physical disks minus root disks and the boot areas of eMMC
+    # (mmcblk0boot0), which can hold the bootloader
+    lsblk -nd -o NAME,TYPE | awk '$2 == "disk" && $1 !~ /^mmcblk[0-9]+boot[0-9]+$/ {print "/dev/" $1}' \
+        | grep -vxF -- "$root_disks"
 }
 
 require_empty_disk() {
